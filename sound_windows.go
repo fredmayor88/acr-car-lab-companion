@@ -3,6 +3,7 @@
 package main
 
 import (
+	_ "embed"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -13,21 +14,25 @@ import (
 const (
 	sndAsync     = 0x0001
 	sndNoDefault = 0x0002
-	sndAlias     = 0x00010000
+	sndMemory    = 0x0004
 )
+
+// The start sound: a short two-note blip (start.wav, 120 ms, made for this program).
+//
+//go:embed start.wav
+var startSound []byte
 
 var procPlaySound = windows.NewLazySystemDLL("winmm.dll").NewProc("PlaySoundW")
 
-// playStartSound plays the Windows "Asterisk" sound once, without waiting for it. It follows
-// the user's sound settings: silent when system sounds are off, no fallback beep. A failure
-// only writes a log line.
+// playStartSound plays the program's own short sound once, without waiting for it. It follows
+// the Windows volume and mute; there is no fallback beep. The bytes are part of the program, so
+// they stay valid while the sound plays. A failure only writes a log line.
 func playStartSound(lg *applog.Log) {
 	if err := procPlaySound.Find(); err != nil { // Call would panic on a missing procedure
 		lg.Printf("chime not played: %v", err)
 		return
 	}
-	alias, _ := windows.UTF16PtrFromString("SystemAsterisk")
-	r, _, err := procPlaySound.Call(uintptr(unsafe.Pointer(alias)), 0, sndAlias|sndAsync|sndNoDefault)
+	r, _, err := procPlaySound.Call(uintptr(unsafe.Pointer(&startSound[0])), 0, sndMemory|sndAsync|sndNoDefault)
 	if r == 0 {
 		lg.Printf("chime not played: %v", winReason(err))
 	}
