@@ -79,11 +79,12 @@ Click the icon to see:
 - **Open ACR Car Lab**: opens the site in your browser
 - **Open the backups folder**: opens the folder above
 - **Copy recent log lines**: copies the last lines of the log, to paste into a problem report
+- **Show the log file in Explorer**: opens the folder of the log, with the log file selected
 - **Quit**: stops the program
 
 ## If something goes wrong
 
-The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. Paths inside your user folder are written as `%LOCALAPPDATA%`, so the log does not carry your Windows user name.
+The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. Paths inside your user folder are written as `%LOCALAPPDATA%`, so the log does not carry your Windows user name. To look at the file yourself, choose **Show the log file in Explorer** in the same menu.
 
 To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-car-lab-companion/issues.
 
@@ -98,7 +99,7 @@ go test ./...
 
 Add `-X main.version=0.1.0` inside the `-ldflags` text to set the version shown in the menu.
 
-The flag `--dev` also lets pages served from `http://localhost` or `http://127.0.0.1` use the program. Use it only to develop the page.
+The option `--dev` also lets pages served from `http://localhost` or `http://127.0.0.1` use the program. Use it only to develop the page.
 
 The option `--help` shows the supported options. An option the program does not recognize stops it with a message.
 
