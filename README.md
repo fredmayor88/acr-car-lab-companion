@@ -1,0 +1,95 @@
+# ACR Car Lab Companion
+
+A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It lets the Setups tab save a setup directly into Assetto Corsa Rally. You do not need to open or copy files by hand.
+
+## What it does
+
+- It runs next to the clock as an icon. It has no window.
+- It listens only on this PC (127.0.0.1, ports 48620, 48621 and 48622).
+- It answers only the page https://acr-car-lab.fredmayor.me.
+- It reads and replaces one file: `%LOCALAPPDATA%\acr\Saved\SaveGames\CarSetupsDataSaveSlot.sav`. This is the game's file with your setups.
+- It does not write while the game (`acr.exe`) is running.
+- It keeps a backup of the file before every write.
+- It never connects to the internet.
+
+## What it does not do
+
+- It does not load a setup into a running game. Close the game, save, then start the game.
+- It does not know the setup format. The page prepares the file. The program only moves it.
+- It does not start with Windows, update itself, or send any data.
+- It does not touch any other file of the game.
+- It does not delete old backups.
+
+## Get it and start it
+
+1. Open https://github.com/fredmayor88/acr-car-lab-companion/releases/latest.
+2. Download `acr-car-lab-companion.exe` and `acr-car-lab-companion.exe.sha256`.
+3. Start the exe. The program is not code-signed, so Windows shows "Windows protected your PC" the first time. Click **More info**, then **Run anyway**.
+4. An icon appears next to the clock. The program is running.
+
+To check the download, run this in PowerShell in the folder of the exe:
+
+```
+Get-FileHash .\acr-car-lab-companion.exe -Algorithm SHA256
+```
+
+The hash must be the same as the one in `acr-car-lab-companion.exe.sha256`.
+
+## Use it
+
+1. Start the program.
+2. Open the Setups tab of a car on https://acr-car-lab.fredmayor.me.
+3. Press **Connect**. The page now reads your setups from the game.
+4. Make your setup and press **Save**.
+5. The game must be closed when you save. If it is running, the page refuses and tells you.
+6. Start the game. The new setup is in the list.
+
+## Browsers
+
+- Chrome 158 on Windows 11: works. The first time you press **Connect**, Chrome asks for permission to let the site reach apps on this device. After you allow it, the page connects by itself on later visits. <!-- TODO(Fred's check): exact Chrome prompt text -->
+- Edge and Firefox: not tested.
+
+A browser that cannot reach the program keeps the normal flow of the page: open the save file, download the new file, copy it into the folder.
+
+## Backups
+
+Before every write, the program copies the current file to:
+
+```
+%LOCALAPPDATA%\ACR Car Lab Companion\Backups
+```
+
+The file name is `CarSetupsDataSaveSlot_YYYY-MM-DD_HH-MM-SS.sav`. If that name exists, the program adds `-2`, `-3` and so on before `.sav`.
+
+To put a backup back:
+
+1. Close the game.
+2. Copy the backup file to `%LOCALAPPDATA%\acr\Saved\SaveGames`.
+3. Rename the copy to `CarSetupsDataSaveSlot.sav`, and replace the existing file.
+
+## Tray menu
+
+Click the icon to see:
+
+- **ACR Car Lab Companion** and the version number (not clickable)
+- **Game: running**, **Game: closed** or **Game: unknown** (not clickable)
+- **Open ACR Car Lab**: opens the site in your browser
+- **Open the backups folder**: opens the folder above
+- **Quit**: stops the program
+
+## Build from source
+
+You need Go 1.27.4 or newer, on Windows.
+
+```
+go build -ldflags "-H=windowsgui -s -w" -o acr-car-lab-companion.exe .
+go test ./...
+```
+
+Add `-X main.version=0.1.0` inside the `-ldflags` text to set the version shown in the menu.
+
+The flag `--dev` also lets pages served from `http://localhost` or `http://127.0.0.1` use the program. Use it only to develop the page.
+
+## Licence
+
+AGPL-3.0. See the `LICENSE` file.
