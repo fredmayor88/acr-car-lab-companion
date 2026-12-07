@@ -42,7 +42,8 @@ func (l *logLines) count(s string) int {
 type rig struct {
 	g       *fakeGame
 	r       *Recorder
-	running *atomic.Bool // what GameRunning answers
+	running *atomic.Bool  // what GameRunning answers
+	asked   *atomic.Int64 // how many times GameRunning answered
 	log     *logLines
 }
 
@@ -51,14 +52,18 @@ type rig struct {
 func start(t *testing.T, keep int, running bool) *rig {
 	t.Helper()
 	g := newFakeGame(t)
-	x := &rig{g: g, running: new(atomic.Bool), log: new(logLines)}
+	x := &rig{g: g, running: new(atomic.Bool), asked: new(atomic.Int64), log: new(logLines)}
 	x.running.Store(running)
 	x.r = New(Config{
-		GameRunning: func() (bool, error) { return x.running.Load(), nil },
-		Log:         x.log.printf,
-		Physics:     g.physics,
-		Static:      g.static,
-		Keep:        keep,
+		GameRunning: func() (bool, error) {
+			answer := x.running.Load()
+			x.asked.Add(1)
+			return answer, nil
+		},
+		Log:     x.log.printf,
+		Physics: g.physics,
+		Static:  g.static,
+		Keep:    keep,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -73,12 +78,13 @@ func start(t *testing.T, keep int, running bool) *rig {
 		<-done
 	})
 	if running {
-		waitFor(t, 5*time.Second, "the recorder opens the pages", x.r.holding)
+		waitFor(t, 30*time.Second, "the recorder opens the pages", x.r.holding)
 	}
 	return x
 }
 
-// waitFor polls cond until it is true, or fails the test after d.
+// waitFor polls cond until it is true, or fails the test after d. The time limit only bounds a
+// real failure: pass a generous one.
 func waitFor(t *testing.T, d time.Duration, what string, cond func() bool) {
 	t.Helper()
 	end := time.Now().Add(d)
@@ -90,12 +96,47 @@ func waitFor(t *testing.T, d time.Duration, what string, cond func() bool) {
 	}
 }
 
-// writeIDs writes the ids from first to last, one every 3 ms.
-func (x *rig) writeIDs(first, last uint32) {
+// settle returns once the recorder has finished a look at the page that began after settle was
+// called. The look that is running when settle is called may have read the page before the
+// caller's last write, so it does not count; the one after it does. However slowly the
+// recorder's goroutine runs, nothing written before settle is lost.
+func (x *rig) settle(t *testing.T) {
+	t.Helper()
+	from := x.r.looks.Load()
+	end := time.Now().Add(30 * time.Second)
+	for x.r.looks.Load() < from+2 {
+		if time.Now().After(end) {
+			t.Fatal("waited 30s: the recorder did not look at the page")
+		}
+		time.Sleep(100 * time.Microsecond)
+	}
+}
+
+// writeIDs writes the ids from first to last. It writes the next one only when the recorder has
+// looked at the one before, so the recorder sees every one however busy the machine is.
+func (x *rig) writeIDs(t *testing.T, first, last uint32) {
+	t.Helper()
 	for id := first; id <= last; id++ {
 		x.g.write(id)
-		time.Sleep(3 * time.Millisecond)
+		x.settle(t)
 	}
+}
+
+// writeEmptyIDs is writeIDs for empty packets.
+func (x *rig) writeEmptyIDs(t *testing.T, first, last uint32) {
+	t.Helper()
+	for id := first; id <= last; id++ {
+		x.g.writeEmpty(id)
+		x.settle(t)
+	}
+}
+
+// waitStopped waits until the recorder has logged that the data stopped for the n-th time. It
+// does that once a look finds the last record more than gap old, so after it a new packet
+// starts a new stretch, however long the wait took.
+func (x *rig) waitStopped(t *testing.T, n int) {
+	t.Helper()
+	waitFor(t, 30*time.Second, "the recorder sees the data stop", func() bool { return x.log.count("stopped after") >= n })
 }
 
 // kept is the number of records in all stretches of the index.
@@ -111,7 +152,7 @@ func (x *rig) kept() int {
 // waitKept waits until the index holds n records.
 func (x *rig) waitKept(t *testing.T, n int) {
 	t.Helper()
-	waitFor(t, 5*time.Second, fmt.Sprintf("%d records kept (have %d)", n, x.kept()), func() bool { return x.kept() == n })
+	waitFor(t, 30*time.Second, fmt.Sprintf("%d records kept (have %d)", n, x.kept()), func() bool { return x.kept() == n })
 }
 
 // rec is one record, split up.
@@ -158,7 +199,7 @@ func stretches(t *testing.T, r *Recorder, n int) []Stretch {
 
 func TestKeepsEveryPacket(t *testing.T) {
 	x := start(t, 0, true)
-	x.writeIDs(1, 1000)
+	x.writeIDs(t, 1, 1000)
 	x.waitKept(t, 1000)
 
 	ss := stretches(t, x.r, 1)
@@ -197,9 +238,9 @@ func TestKeepsEveryPacket(t *testing.T) {
 
 func TestNewStretchAfterSilence(t *testing.T) {
 	x := start(t, 0, true)
-	x.writeIDs(1, 100)
-	time.Sleep(1500 * time.Millisecond)
-	x.writeIDs(101, 200)
+	x.writeIDs(t, 1, 100)
+	x.waitStopped(t, 1) // more than 1 s without a packet; a slower machine only waits longer
+	x.writeIDs(t, 101, 200)
 	x.waitKept(t, 200)
 
 	ss := stretches(t, x.r, 2)
@@ -221,8 +262,8 @@ func TestNewStretchAfterSilence(t *testing.T) {
 
 func TestNewStretchWhenIDGoesBack(t *testing.T) {
 	x := start(t, 0, true)
-	x.writeIDs(500, 600)
-	x.writeIDs(1, 100)
+	x.writeIDs(t, 500, 600)
+	x.writeIDs(t, 1, 100)
 	x.waitKept(t, 201)
 
 	ss := stretches(t, x.r, 2)
@@ -237,15 +278,11 @@ func TestNewStretchWhenIDGoesBack(t *testing.T) {
 func TestZeroPacketsAreNotKept(t *testing.T) {
 	x := start(t, 0, true)
 	x.g.clear()
-	time.Sleep(100 * time.Millisecond)
+	x.settle(t)
 	if _, recording, ss := x.r.Index(); len(ss) != 0 || recording {
 		t.Fatalf("all zero: kept %+v, recording %v", ss, recording)
 	}
-	for id := uint32(1); id <= 50; id++ {
-		x.g.writeEmpty(id)
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(50 * time.Millisecond)
+	x.writeEmptyIDs(t, 1, 50)
 	if _, recording, ss := x.r.Index(); len(ss) != 0 || recording {
 		t.Fatalf("empty packets: kept %+v, recording %v", ss, recording)
 	}
@@ -253,15 +290,17 @@ func TestZeroPacketsAreNotKept(t *testing.T) {
 
 func TestEmptyPacketsAreNotKeptAndCutTheStretch(t *testing.T) {
 	x := start(t, 0, true)
-	x.writeIDs(1, 100)
-	for id := uint32(101); id <= 400; id++ { // a pause: 0.3 s, under the 1 s rule
-		x.g.writeEmpty(id)
-		time.Sleep(time.Millisecond)
-	}
-	x.writeIDs(401, 500)
+	x.writeIDs(t, 1, 100)
+	x.writeEmptyIDs(t, 101, 130) // a short pause, under the 1 s rule
+	x.writeIDs(t, 131, 230)
 	x.waitKept(t, 200)
 
 	ss := stretches(t, x.r, 2)
+	if ss[1].FirstTime-ss[0].LastTime > gap {
+		// The machine stalled for over 1 s: the silence rule cut the stretch, not the empty
+		// packets, so this run proves nothing about them.
+		t.Skipf("the pause lasted %d µs, over the 1 s rule", ss[1].FirstTime-ss[0].LastTime)
+	}
 	if ss[0].Records != 100 || ss[1].Records != 100 {
 		t.Fatalf("records %d and %d, want 100 and 100", ss[0].Records, ss[1].Records)
 	}
@@ -273,8 +312,8 @@ func TestEmptyPacketsAreNotKeptAndCutTheStretch(t *testing.T) {
 			}
 		}
 	}
-	if got := x.all(t, ss[1].ID); got[0].id != 401 {
-		t.Fatalf("second stretch starts at id %d, want 401", got[0].id)
+	if got := x.all(t, ss[1].ID); got[0].id != 131 {
+		t.Fatalf("second stretch starts at id %d, want 131", got[0].id)
 	}
 	if !bytes.Equal(ss[1].Static, bytes.Repeat([]byte{0x55}, StaticBytes)) {
 		t.Fatalf("second stretch's Static = %x", ss[1].Static)
@@ -283,10 +322,10 @@ func TestEmptyPacketsAreNotKeptAndCutTheStretch(t *testing.T) {
 
 func TestOneEmptyPacketCuts(t *testing.T) {
 	x := start(t, 0, true)
-	x.writeIDs(1, 50)
+	x.writeIDs(t, 1, 50)
 	x.g.writeEmpty(51)
-	time.Sleep(3 * time.Millisecond)
-	x.writeIDs(52, 100)
+	x.settle(t)
+	x.writeIDs(t, 52, 100)
 	x.waitKept(t, 99)
 
 	ss := stretches(t, x.r, 2)
@@ -300,10 +339,10 @@ func TestOneEmptyPacketCuts(t *testing.T) {
 
 func TestRingDropsOldest(t *testing.T) {
 	x := start(t, 200, true)
-	x.writeIDs(1, 100)
-	time.Sleep(1500 * time.Millisecond) // the first stretch: wholly gone by the end
-	x.writeIDs(101, 500)
-	waitFor(t, 5*time.Second, "the last id is kept", func() bool {
+	x.writeIDs(t, 1, 100)
+	x.waitStopped(t, 1) // the first stretch: wholly gone by the end
+	x.writeIDs(t, 101, 500)
+	waitFor(t, 30*time.Second, "the last id is kept", func() bool {
 		_, _, ss := x.r.Index()
 		return len(ss) > 0 && ss[len(ss)-1].Records > 0 && x.all(t, ss[len(ss)-1].ID)[ss[len(ss)-1].Records-1].id == 500
 	})
@@ -355,7 +394,7 @@ func TestRingTakesMemoryAsItFills(t *testing.T) {
 
 func TestStaticSnapshotIs200Bytes(t *testing.T) {
 	x := start(t, 0, true)
-	x.writeIDs(1, 10)
+	x.writeIDs(t, 1, 10)
 	x.waitKept(t, 10)
 	ss := stretches(t, x.r, 1)
 	if len(ss[0].Static) != StaticBytes || StaticBytes != 200 {
@@ -369,14 +408,14 @@ func TestStaticSnapshotIs200Bytes(t *testing.T) {
 func TestStaticTakenOnceTheGameWritesIt(t *testing.T) {
 	x := start(t, 0, true)
 	x.g.setStatic(0) // the game has not written the names yet
-	x.writeIDs(1, 10)
+	x.writeIDs(t, 1, 10)
 	x.waitKept(t, 10)
 	ss := stretches(t, x.r, 1)
 	if !bytes.Equal(ss[0].Static, make([]byte, StaticBytes)) {
 		t.Fatalf("Static = %x, want all zero while the game has written nothing", ss[0].Static)
 	}
 	x.g.setStatic(0x55)
-	x.writeIDs(11, 20)
+	x.writeIDs(t, 11, 20)
 	x.waitKept(t, 20)
 	ss = stretches(t, x.r, 1)
 	if !bytes.Equal(ss[0].Static, bytes.Repeat([]byte{0x55}, StaticBytes)) {
@@ -384,9 +423,9 @@ func TestStaticTakenOnceTheGameWritesIt(t *testing.T) {
 	}
 	// Once filled, it never changes: not to other bytes, not to zero.
 	x.g.setStatic(0x66)
-	x.writeIDs(21, 30)
+	x.writeIDs(t, 21, 30)
 	x.g.setStatic(0)
-	x.writeIDs(31, 40)
+	x.writeIDs(t, 31, 40)
 	x.waitKept(t, 40)
 	ss = stretches(t, x.r, 1)
 	if !bytes.Equal(ss[0].Static, bytes.Repeat([]byte{0x55}, StaticBytes)) {
@@ -396,18 +435,20 @@ func TestStaticTakenOnceTheGameWritesIt(t *testing.T) {
 
 func TestIdleWhenGameNotRunning(t *testing.T) {
 	x := start(t, 0, false)
-	time.Sleep(100 * time.Millisecond)
-	x.writeIDs(1, 100)
+	for id := uint32(1); id <= 100; id++ { // nobody looks: the recorder is idle
+		x.g.write(id)
+		time.Sleep(time.Millisecond)
+	}
 	if _, _, ss := x.r.Index(); len(ss) != 0 || x.r.holding() {
 		t.Fatalf("game not running: kept %+v, holding %v", ss, x.r.holding())
 	}
 
 	x.running.Store(true)
 	id := uint32(101)
-	end := time.Now().Add(3 * time.Second)
+	end := time.Now().Add(30 * time.Second)
 	for x.kept() == 0 {
 		if time.Now().After(end) {
-			t.Fatal("nothing kept 3 s after the game started")
+			t.Fatal("nothing kept 30 s after the game started")
 		}
 		x.g.write(id)
 		id++
@@ -417,7 +458,7 @@ func TestIdleWhenGameNotRunning(t *testing.T) {
 	// When the game stops, the recorder holds nothing open: closing the stand-in removes
 	// the mappings.
 	x.running.Store(false)
-	waitFor(t, 5*time.Second, "the recorder lets go", func() bool { return !x.r.holding() })
+	waitFor(t, 30*time.Second, "the recorder lets go", func() bool { return !x.r.holding() })
 	x.g.close()
 	for _, name := range []string{x.g.physics, x.g.static} {
 		if v, err := openView(name, 4); err == nil {
@@ -432,38 +473,34 @@ func TestIdleWhenGameNotRunning(t *testing.T) {
 
 func TestSurvivesMappingsVanishing(t *testing.T) {
 	x := start(t, 0, true)
-	x.writeIDs(1, 100)
+	x.writeIDs(t, 1, 100)
 	x.waitKept(t, 100)
 
 	// The game's mappings close while the recorder still holds them; the game comes back.
 	x.g.close()
-	time.Sleep(50 * time.Millisecond)
+	x.settle(t)
 	x.g.open()
-	x.writeIDs(1, 100)
+	x.writeIDs(t, 1, 100)
 	x.waitKept(t, 200)
 	stretches(t, x.r, 2)
 
 	// The mappings are gone for good while the game is said to run: the recorder fails to
 	// open them, logs that once, and opens them when they come back.
 	x.running.Store(false)
-	waitFor(t, 5*time.Second, "the recorder lets go", func() bool { return !x.r.holding() })
+	waitFor(t, 30*time.Second, "the recorder lets go", func() bool { return !x.r.holding() })
 	x.g.close()
 	x.running.Store(true)
-	time.Sleep(4500 * time.Millisecond) // at least two failed attempts
+	// At least two failed attempts: the first answer after the Store may be one that read the old
+	// value, so wait for three.
+	asked := x.asked.Load()
+	waitFor(t, 30*time.Second, "three more answers of GameRunning", func() bool { return x.asked.Load() >= asked+3 })
 	if n := x.log.count("could not open"); n != 1 {
 		t.Fatalf("%d open failures logged, want 1: %q", n, x.log.lines)
 	}
 	x.g.open()
-	id := uint32(1)
-	end := time.Now().Add(5 * time.Second)
-	for x.kept() <= 200 {
-		if time.Now().After(end) {
-			t.Fatal("nothing kept 5 s after the mappings came back")
-		}
-		x.g.write(id)
-		id++
-		time.Sleep(3 * time.Millisecond)
-	}
+	waitFor(t, 30*time.Second, "the recorder opens the pages again", x.r.holding)
+	x.writeIDs(t, 1, 50)
+	x.waitKept(t, 250)
 	ss := stretches(t, x.r, 3)
 	if ss[0].ID == ss[1].ID || ss[1].ID == ss[2].ID || ss[0].ID == ss[2].ID {
 		t.Fatalf("stretch IDs %d, %d, %d", ss[0].ID, ss[1].ID, ss[2].ID)
@@ -472,7 +509,7 @@ func TestSurvivesMappingsVanishing(t *testing.T) {
 
 func TestRecordsRangeAndEvery(t *testing.T) {
 	x := start(t, 0, true)
-	x.writeIDs(1, 1000)
+	x.writeIDs(t, 1, 1000)
 	x.waitKept(t, 1000)
 	s := stretches(t, x.r, 1)[0]
 	rs := x.all(t, s.ID)

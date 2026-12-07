@@ -77,7 +77,8 @@ type Recorder struct {
 	packet       [PacketBytes]byte
 	nextID       int
 
-	open atomic.Bool // the pages are open
+	open  atomic.Bool   // the pages are open
+	looks atomic.Uint64 // looks at the physics page Run has finished; only tests read it
 
 	// Guarded by mu. Written by Run's goroutine only, which reads them without the lock.
 	mu        sync.Mutex
@@ -134,6 +135,7 @@ func (r *Recorder) Run(ctx context.Context) {
 		}
 		if r.phys != nil {
 			r.look()
+			r.looks.Add(1)
 			wait.Reset(lookEvery)
 		} else {
 			wait.Reset(time.Until(next))
