@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           version="${GITHUB_REF_NAME#v}"
-          go build -ldflags "-H=windowsgui -s -w -X main.version=${version}" -o acr-car-lab-companion.exe .
+          go build -trimpath -ldflags "-H=windowsgui -s -w -X main.version=${version}" -o acr-car-lab-companion.exe .
       - name: Checksum
         shell: bash
         run: |

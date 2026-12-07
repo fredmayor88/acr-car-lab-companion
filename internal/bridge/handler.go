@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -31,7 +32,10 @@ func NewHandler(cfg Config) http.Handler {
 	return http.HandlerFunc(h.serve)
 }
 
-type handler struct{ cfg Config }
+type handler struct {
+	cfg   Config
+	putMu sync.Mutex // makes the game check and the replace one unit
+}
 
 func (h *handler) serve(w http.ResponseWriter, r *http.Request) {
 	hd := w.Header()
@@ -154,7 +158,13 @@ func (h *handler) putSave(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": ErrNotSave.Error()})
 		return
 	}
-	running, err := h.gameRunning()
+	if h.cfg.GameRunning == nil {
+		writeFailed(w, errors.New("no game check is configured"))
+		return
+	}
+	h.putMu.Lock()
+	defer h.putMu.Unlock()
+	running, err := h.cfg.GameRunning()
 	if err != nil {
 		writeFailed(w, err)
 		return

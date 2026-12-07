@@ -31,29 +31,29 @@ func main() {
 	mutex, err := windows.CreateMutex(nil, false, name)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-			messageBox(title + " is already running. Its icon is next to the clock.")
+			messageBox(title+" is already running. Its icon is next to the clock. If you do not see it, click the small arrow (^) next to the clock.", false)
 			os.Exit(0)
 		}
-		messageBox("Could not start: " + err.Error())
+		messageBox("Could not start: "+err.Error(), true)
 		os.Exit(1)
 	}
 	defer windows.CloseHandle(mutex)
 
 	saveDir, err := game.SaveDir()
 	if err != nil {
-		messageBox("Could not find the game's save folder: " + err.Error())
+		messageBox("Could not find the game's save folder: " + err.Error(), true)
 		os.Exit(1)
 	}
 	backupDir, err := game.BackupDir()
 	if err != nil {
-		messageBox("Could not find the backups folder: " + err.Error())
+		messageBox("Could not find the backups folder: " + err.Error(), true)
 		os.Exit(1)
 	}
 
 	ln, port := listen()
 	if ln == nil {
 		messageBox(fmt.Sprintf("%s could not start: ports %d, %d and %d are all in use.",
-			title, bridge.Ports[0], bridge.Ports[1], bridge.Ports[2]))
+			title, bridge.Ports[0], bridge.Ports[1], bridge.Ports[2]), true)
 		os.Exit(1)
 	}
 

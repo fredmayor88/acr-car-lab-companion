@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -41,6 +42,8 @@ type Store struct {
 	SaveDir   string
 	BackupDir string
 	Now       func() time.Time // local time; names the backup
+
+	mu sync.Mutex // one Replace at a time; use a *Store, never a copy
 }
 
 type Info struct {
@@ -85,6 +88,8 @@ func (s *Store) Read() ([]byte, string, error) {
 // current etag) before touching anything. On any other failure the save file
 // is left as it was and no temporary file remains.
 func (s *Store) Replace(data []byte, ifMatch string) (etag, backup string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := CheckSave(data); err != nil {
 		return "", "", err
 	}
@@ -105,6 +110,9 @@ func (s *Store) Replace(data []byte, ifMatch string) (etag, backup string, err e
 	}
 	tmpName := tmp.Name()
 	_, werr := tmp.Write(data)
+	if werr == nil {
+		werr = tmp.Sync()
+	}
 	cerr := tmp.Close()
 	if werr == nil {
 		werr = cerr
@@ -141,6 +149,9 @@ func (s *Store) writeBackup(current []byte) (string, error) {
 			return "", fmt.Errorf("create backup: %w", err)
 		}
 		_, werr := f.Write(current)
+		if werr == nil {
+			werr = f.Sync()
+		}
 		cerr := f.Close()
 		if werr == nil {
 			werr = cerr

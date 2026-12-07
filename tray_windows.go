@@ -18,10 +18,14 @@ import (
 //go:embed icon.ico
 var iconData []byte
 
-func messageBox(text string) {
+func messageBox(text string, failure bool) {
 	t, _ := windows.UTF16PtrFromString(text)
 	c, _ := windows.UTF16PtrFromString(title)
-	windows.MessageBox(0, t, c, windows.MB_OK|windows.MB_ICONINFORMATION)
+	icon := uint32(windows.MB_ICONINFORMATION)
+	if failure {
+		icon = windows.MB_ICONWARNING
+	}
+	windows.MessageBox(0, t, c, windows.MB_OK|icon)
 }
 
 func open(target string) {

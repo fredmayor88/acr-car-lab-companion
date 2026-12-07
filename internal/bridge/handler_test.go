@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -259,6 +260,8 @@ func TestOriginAndHost(t *testing.T) {
 		{"site", false, SiteOrigin, "127.0.0.1:48620", 200},
 		{"site on localhost host", false, SiteOrigin, "localhost:48620", 200},
 		{"no origin", false, "", "127.0.0.1:48620", 403},
+		{"null origin", false, "null", "127.0.0.1:48620", 403},
+		{"dev null origin", true, "null", "127.0.0.1:48620", 403},
 		{"evil origin", false, "https://evil.example", "127.0.0.1:48620", 403},
 		{"suffix origin", false, SiteOrigin + ".evil.example", "127.0.0.1:48620", 403},
 		{"http site", false, "http://acr-car-lab.fredmayor.me", "127.0.0.1:48620", 403},
@@ -355,5 +358,79 @@ func TestUnknownPathAndMethod(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(g.store.SaveDir, SaveName)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNoGameCheckRefusesTheWrite(t *testing.T) {
+	store := newStore(t)
+	h := NewHandler(Config{Store: store, Version: "0.1.0", Port: 48620}) // GameRunning is nil
+	old := validSave("old")
+	p := writeSave(t, store, old)
+	r := httptest.NewRequest("PUT", "/v1/save", bytes.NewReader(validSave("new")))
+	r.Host = "127.0.0.1:48620"
+	r.Header.Set("Origin", SiteOrigin)
+	r.Header.Set("If-Match", ETag(old))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 500 {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	m := jsonBody(t, w)
+	if m["error"] != "failed" || m["reason"] == "" || m["reason"] == nil {
+		t.Fatalf("body %v", m)
+	}
+	if !bytes.Equal(mustRead(t, p), old) || backupCount(t, store) != 0 {
+		t.Fatal("something changed")
+	}
+}
+
+func TestConcurrentPutsSameIfMatch(t *testing.T) {
+	g := newRig(t, false)
+	old := validSave("old")
+	p := writeSave(t, g.store, old)
+	const n = 8
+	bodies := make([][]byte, n)
+	codes := make([]int, n)
+	var ready, wg sync.WaitGroup
+	start := make(chan struct{})
+	ready.Add(n)
+	wg.Add(n)
+	for i := range bodies {
+		bodies[i] = validSave("new" + string(rune('a'+i)))
+		go func() {
+			defer wg.Done()
+			ready.Done()
+			<-start
+			codes[i] = g.do("PUT", "/v1/save", bodies[i], ETag(old)).Code
+		}()
+	}
+	ready.Wait()
+	close(start)
+	wg.Wait()
+	winner := -1
+	for i, c := range codes {
+		switch c {
+		case 200:
+			if winner >= 0 {
+				t.Fatalf("two PUTs answered 200: %v", codes)
+			}
+			winner = i
+		case 409:
+		default:
+			t.Fatalf("unexpected status in %v", codes)
+		}
+	}
+	if winner < 0 {
+		t.Fatalf("no PUT answered 200: %v", codes)
+	}
+	if !bytes.Equal(mustRead(t, p), bodies[winner]) {
+		t.Fatal("the file is not the winner's body")
+	}
+	entries, err := os.ReadDir(g.store.BackupDir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("backups: %v, %v", entries, err)
+	}
+	if !bytes.Equal(mustRead(t, filepath.Join(g.store.BackupDir, entries[0].Name())), old) {
+		t.Fatal("the backup is not the file before")
 	}
 }
