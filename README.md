@@ -12,7 +12,7 @@ A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It 
 - It keeps a backup of the file before every write.
 - It never connects to the internet.
 - Other programs on the same PC can also call it. They can already write the file themselves.
-- It serves one Windows user at a time. If two users are signed in together, the program of the user who started it first answers on the port.
+- It serves one Windows user at a time. If two users are signed in together, the program of the user who started it first answers on the port. The second user's page would then read and write the first user's save file.
 
 ## What it does not do
 
