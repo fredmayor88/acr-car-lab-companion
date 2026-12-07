@@ -6,18 +6,18 @@ A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It 
 
 - It runs next to the clock as an icon. If you do not see it, click the small arrow (^) next to the clock. It has no window.
 - It listens only on this PC (127.0.0.1, ports 48620, 48621 and 48622).
-- It answers only the page https://acr-car-lab.fredmayor.me.
+- It answers only the page https://acr-car-lab.fredmayor.me. Your browser tells the program which site a request comes from, and a site cannot change that. The program refuses requests from every other site.
 - It reads and replaces one file: `%LOCALAPPDATA%\acr\Saved\SaveGames\CarSetupsDataSaveSlot.sav`. This is the game's file with your setups.
 - It does not write while the game (`acr.exe`) is running.
 - It keeps a backup of the file before every write.
 - It never connects to the internet.
-- Other programs on the same PC can also call it. They can already write the file themselves.
+- This protects the file from other websites, not from programs on your PC. A program on your PC could pretend to be the page. But such a program can already change the save file directly, so the companion gives it nothing new.
 - It serves one Windows user at a time. If two users are signed in together, the program of the user who started it first answers on the port. The second user's page would then read and write the first user's save file.
 
 ## What it does not do
 
 - It does not load a setup into a running game. Close the game, save, then start the game.
-- It does not read the setups inside the file. The page prepares the file. The program only checks that the new file is a setups save and is not over 16 MB. Then it replaces the old file.
+- It does not read the setups inside the file. The page prepares the file. The program only checks that the new file is a setups save and is not larger than 16 MB (a real one is well under 1 MB). Then it replaces the old file.
 - It does not start with Windows, update itself, or send any data.
 - It does not touch any other file of the game. During a write, it puts a temporary file `.companion-*.tmp` next to the save, then renames it over the save.
 - It does not delete old backups.
@@ -25,11 +25,13 @@ A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It 
 ## Get it and start it
 
 1. Open https://github.com/fredmayor88/acr-car-lab-companion/releases/latest.
-2. Download `acr-car-lab-companion.exe` and `acr-car-lab-companion.exe.sha256`.
+2. Download `acr-car-lab-companion.exe`.
 3. Start the exe. The program is not code-signed, so Windows shows "Windows protected your PC" the first time. Click **More info**, then **Run anyway**.
 4. An icon appears next to the clock. If you do not see it, click the small arrow (^) next to the clock. The program is running. When it has started, it plays a short Windows sound.
 
-To check the download, run this in PowerShell in the folder of the exe:
+### Optional: check the download
+
+The release also has the file `acr-car-lab-companion.exe.sha256`. To check that your download is the released file, download that file too, then run this in PowerShell in the folder of the exe:
 
 ```
 Get-FileHash .\acr-car-lab-companion.exe -Algorithm SHA256
@@ -52,7 +54,7 @@ The letters and digits must be the same as the hash in `acr-car-lab-companion.ex
 - Firefox on Windows 11: works.
 - Edge: not tested.
 
-A browser that cannot reach the program keeps the normal flow of the page: open the save file, download the new file, copy it into the folder.
+In a browser that cannot reach the program, the page can still list the setups of a save file you open, but it cannot save.
 
 ## Backups
 
@@ -84,9 +86,9 @@ Click the icon to see:
 
 ## If something goes wrong
 
-The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. Paths inside your user folder are written as `%LOCALAPPDATA%`, so the log does not carry your Windows user name. To look at the file yourself, choose **Show the log file in Explorer** in the same menu.
+The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. Paths inside your user folder are written as `%LOCALAPPDATA%`, so the log does not carry your Windows user name.
 
-To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-car-lab-companion/issues.
+To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-car-lab-companion/issues. To look at the file yourself, choose **Show the log file in Explorer** in the same menu.
 
 ## Build from source
 
