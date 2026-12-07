@@ -81,6 +81,8 @@ func main() {
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	go server.Serve(ln)
 
+	playStartSound(lg) // only here: not for --help, a second start or a failure
+
 	ctx, stop := context.WithCancel(context.Background())
 	runTray(ctx, backupDir, lg, func() {
 		stop()

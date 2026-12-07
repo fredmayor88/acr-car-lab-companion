@@ -27,7 +27,7 @@ A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It 
 1. Open https://github.com/fredmayor88/acr-car-lab-companion/releases/latest.
 2. Download `acr-car-lab-companion.exe` and `acr-car-lab-companion.exe.sha256`.
 3. Start the exe. The program is not code-signed, so Windows shows "Windows protected your PC" the first time. Click **More info**, then **Run anyway**.
-4. An icon appears next to the clock. If you do not see it, click the small arrow (^) next to the clock. The program is running.
+4. An icon appears next to the clock. If you do not see it, click the small arrow (^) next to the clock. The program is running. When it has started, it plays a short Windows sound.
 
 To check the download, run this in PowerShell in the folder of the exe:
 
