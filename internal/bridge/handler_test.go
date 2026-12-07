@@ -2,9 +2,11 @@ package bridge
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
 
 type rig struct {
@@ -450,5 +454,221 @@ func TestConcurrentPutsSameIfMatch(t *testing.T) {
 	}
 	if !bytes.Equal(mustRead(t, filepath.Join(g.store.BackupDir, entries[0].Name())), old) {
 		t.Fatal("the backup is not the file before")
+	}
+}
+
+// fakeTelemetry stands in for the recorder.
+type fakeTelemetry struct {
+	now        int64
+	recording  bool
+	stretches  []telemetry.Stretch
+	data       []byte // what Records appends for stretch 7
+	gotID      int
+	gotFrom    int64
+	gotTo      int64
+	gotEvery   int
+	recordsHit int
+}
+
+func (f *fakeTelemetry) Index() (int64, bool, []telemetry.Stretch) {
+	return f.now, f.recording, f.stretches
+}
+
+func (f *fakeTelemetry) Records(dst []byte, id int, from, to int64, every int) ([]byte, bool) {
+	f.recordsHit++
+	f.gotID, f.gotFrom, f.gotTo, f.gotEvery = id, from, to, every
+	if id != 7 {
+		return dst, false
+	}
+	return append(dst, f.data...), true
+}
+
+func newTelemetryRig(t *testing.T, f *fakeTelemetry) *rig {
+	t.Helper()
+	g := newRig(t, false)
+	var tel TelemetrySource
+	if f != nil {
+		tel = f
+	}
+	g.h = NewHandler(Config{
+		Store:     g.store,
+		Version:   "0.2.0",
+		Port:      48620,
+		Telemetry: tel,
+		Log: func(format string, args ...any) {
+			g.logMu.Lock()
+			defer g.logMu.Unlock()
+			g.lines = append(g.lines, fmt.Sprintf(format, args...))
+		},
+	})
+	return g
+}
+
+func TestTelemetryIndex(t *testing.T) {
+	static := bytes.Repeat([]byte{0xAB}, telemetry.StaticBytes)
+	f := &fakeTelemetry{now: 123456, recording: true, stretches: []telemetry.Stretch{{
+		ID: 3, FirstTime: 1000, LastTime: 5000, Records: 42,
+		StartedAt: time.Date(2026, 12, 7, 13, 5, 9, 0, time.UTC), Static: static,
+	}}}
+	g := newTelemetryRig(t, f)
+	w := g.do("GET", "/v1/telemetry", nil, "")
+	if w.Code != 200 {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type %q", ct)
+	}
+	m := jsonBody(t, w)
+	for k, want := range map[string]any{"now": 123456.0, "recordBytes": 808.0, "packetBytes": 800.0, "keepSeconds": 900.0, "recording": true} {
+		if m[k] != want {
+			t.Errorf("%s = %v, want %v", k, m[k], want)
+		}
+	}
+	list, ok := m["stretches"].([]any)
+	if !ok || len(list) != 1 {
+		t.Fatalf("stretches = %v", m["stretches"])
+	}
+	s := list[0].(map[string]any)
+	want := map[string]any{"id": 3.0, "firstTime": 1000.0, "lastTime": 5000.0, "records": 42.0,
+		"startedAt": "2026-12-07T13:05:09Z", "static": base64.StdEncoding.EncodeToString(static)}
+	if !reflect.DeepEqual(s, want) {
+		t.Errorf("stretch = %v, want %v", s, want)
+	}
+}
+
+func TestTelemetryIndexEmptyIsList(t *testing.T) {
+	g := newTelemetryRig(t, &fakeTelemetry{})
+	w := g.do("GET", "/v1/telemetry", nil, "")
+	if w.Code != 200 {
+		t.Fatalf("status %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), `"stretches":[]`) {
+		t.Errorf("body %s", w.Body)
+	}
+	if jsonBody(t, w)["recording"] != false {
+		t.Errorf("recording should be false")
+	}
+}
+
+func TestTelemetryRecords(t *testing.T) {
+	data := bytes.Repeat([]byte{1, 2, 3, 4}, 404) // 1616 bytes: two records
+	f := &fakeTelemetry{data: data}
+	g := newTelemetryRig(t, f)
+	w := g.do("GET", "/v1/telemetry/records?stretch=7&from=-5&to=900&every=3", nil, "")
+	if w.Code != 200 {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "application/octet-stream" {
+		t.Errorf("Content-Type %q", ct)
+	}
+	if cl := w.Header().Get("Content-Length"); cl != "1616" {
+		t.Errorf("Content-Length %q", cl)
+	}
+	if !bytes.Equal(w.Body.Bytes(), data) {
+		t.Errorf("body differs")
+	}
+	if f.gotID != 7 || f.gotFrom != -5 || f.gotTo != 900 || f.gotEvery != 3 {
+		t.Errorf("got %d %d %d %d", f.gotID, f.gotFrom, f.gotTo, f.gotEvery)
+	}
+	if w.Header().Get("Access-Control-Allow-Origin") != SiteOrigin {
+		t.Errorf("no CORS header")
+	}
+}
+
+func TestTelemetryRecordsDefaults(t *testing.T) {
+	f := &fakeTelemetry{data: make([]byte, 808)}
+	g := newTelemetryRig(t, f)
+	w := g.do("GET", "/v1/telemetry/records?stretch=7", nil, "")
+	if w.Code != 200 {
+		t.Fatalf("status %d", w.Code)
+	}
+	if f.gotFrom != math.MinInt64 || f.gotTo != math.MaxInt64 || f.gotEvery != 1 {
+		t.Errorf("defaults: from=%d to=%d every=%d", f.gotFrom, f.gotTo, f.gotEvery)
+	}
+	g.do("GET", "/v1/telemetry/records?stretch=7&every=1000", nil, "")
+	if f.gotEvery != 1000 {
+		t.Errorf("every=1000 gave %d", f.gotEvery)
+	}
+}
+
+func TestTelemetryRecordsEmptyAnswer(t *testing.T) {
+	g := newTelemetryRig(t, &fakeTelemetry{})
+	w := g.do("GET", "/v1/telemetry/records?stretch=7", nil, "")
+	if w.Code != 200 || w.Body.Len() != 0 || w.Header().Get("Content-Length") != "0" {
+		t.Errorf("status %d, length %q, body %d bytes", w.Code, w.Header().Get("Content-Length"), w.Body.Len())
+	}
+}
+
+func TestTelemetryRecordsBadRequests(t *testing.T) {
+	for _, q := range []string{
+		"stretch=7&every=0", "stretch=7&every=1001", "stretch=7&every=-1", "stretch=7&every=x",
+		"stretch=x", "", "stretch=", "stretch=7&from=1.5", "stretch=7&to=abc", "stretch=7&from=",
+		"stretch=1.0",
+	} {
+		f := &fakeTelemetry{}
+		g := newTelemetryRig(t, f)
+		w := g.do("GET", "/v1/telemetry/records?"+q, nil, "")
+		if w.Code != 400 || jsonBody(t, w)["error"] != "bad-request" {
+			t.Errorf("%q: status %d body %s", q, w.Code, w.Body)
+		}
+		if f.recordsHit != 0 {
+			t.Errorf("%q: the recorder was asked", q)
+		}
+	}
+}
+
+func TestTelemetryRecordsUnknownStretch(t *testing.T) {
+	g := newTelemetryRig(t, &fakeTelemetry{})
+	w := g.do("GET", "/v1/telemetry/records?stretch=8", nil, "")
+	if w.Code != 404 || jsonBody(t, w)["error"] != "no-stretch" {
+		t.Errorf("status %d body %s", w.Code, w.Body)
+	}
+}
+
+func TestTelemetryOff(t *testing.T) {
+	g := newTelemetryRig(t, nil)
+	for _, p := range []string{"/v1/telemetry", "/v1/telemetry/records?stretch=7"} {
+		w := g.do("GET", p, nil, "")
+		if w.Code != 404 || jsonBody(t, w)["error"] != "not-found" {
+			t.Errorf("%s: status %d body %s", p, w.Code, w.Body)
+		}
+	}
+}
+
+func TestTelemetryChecksAndMethods(t *testing.T) {
+	g := newTelemetryRig(t, &fakeTelemetry{data: make([]byte, 808)})
+	for _, p := range []string{"/v1/telemetry", "/v1/telemetry/records?stretch=7"} {
+		if w := g.req("GET", p, "https://evil.example", "127.0.0.1:48620", nil, ""); w.Code != 403 {
+			t.Errorf("%s wrong origin: %d", p, w.Code)
+		}
+		if w := g.req("GET", p, "", "127.0.0.1:48620", nil, ""); w.Code != 403 {
+			t.Errorf("%s no origin: %d", p, w.Code)
+		}
+		if w := g.req("GET", p, SiteOrigin, "evil.example:48620", nil, ""); w.Code != 403 {
+			t.Errorf("%s wrong host: %d", p, w.Code)
+		}
+		for _, m := range []string{"PUT", "POST", "DELETE"} {
+			w := g.do(m, p, []byte("x"), "")
+			if w.Code != 405 || jsonBody(t, w)["error"] != "method-not-allowed" {
+				t.Errorf("%s %s: %d %s", m, p, w.Code, w.Body)
+			}
+		}
+	}
+}
+
+func TestTelemetryLogLine(t *testing.T) {
+	data := bytes.Repeat([]byte("SECRETDATA"), 80) // 800 bytes
+	g := newTelemetryRig(t, &fakeTelemetry{data: data})
+	g.do("GET", "/v1/telemetry/records?stretch=7", nil, "")
+	lines := g.logged()
+	if len(lines) != 1 {
+		t.Fatalf("lines: %q", lines)
+	}
+	if !strings.Contains(lines[0], "-> 200 bytes=800") || strings.Contains(lines[0], "SECRET") {
+		t.Errorf("line: %q", lines[0])
+	}
+	g.do("GET", "/v1/telemetry", nil, "")
+	if l := g.logged(); len(l) != 1 || !strings.Contains(l[0], "-> 200") {
+		t.Errorf("index line: %q", l)
 	}
 }

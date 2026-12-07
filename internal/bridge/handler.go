@@ -1,10 +1,12 @@
 package bridge
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -13,6 +15,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
 
 const Protocol = 1
@@ -31,6 +35,15 @@ type Config struct {
 	// Log, if set, gets one line per request, when the answer is sent. It never gets file
 	// contents or an ETag.
 	Log func(format string, args ...any)
+	// Telemetry is where the recorded packets come from. nil: /v1/telemetry and
+	// /v1/telemetry/records answer 404 not-found, as an app without the feature.
+	Telemetry TelemetrySource
+}
+
+// TelemetrySource is what the telemetry paths need from the recorder.
+type TelemetrySource interface {
+	Index() (now int64, recording bool, stretches []telemetry.Stretch)
+	Records(dst []byte, id int, from, to int64, every int) ([]byte, bool)
 }
 
 // NewHandler serves the /v1/ API. Origin and Host are checked before anything else.
@@ -155,6 +168,20 @@ func (h *handler) route(w http.ResponseWriter, r *http.Request) {
 		default:
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method-not-allowed"})
 		}
+	case "/v1/telemetry", "/v1/telemetry/records":
+		if h.cfg.Telemetry == nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not-found"})
+			return
+		}
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method-not-allowed"})
+			return
+		}
+		if r.URL.Path == "/v1/telemetry" {
+			h.telemetryIndex(w)
+		} else {
+			h.telemetryRecords(w, r)
+		}
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not-found"})
 	}
@@ -263,6 +290,64 @@ func (h *handler) putSave(w http.ResponseWriter, r *http.Request) {
 	}
 	note(w, " backup=%s bytes=%d", filepath.Base(backup), len(body))
 	writeJSON(w, http.StatusOK, map[string]any{"etag": etag, "backup": backup})
+}
+
+func (h *handler) telemetryIndex(w http.ResponseWriter) {
+	now, recording, stretches := h.cfg.Telemetry.Index()
+	list := make([]map[string]any, 0, len(stretches))
+	for _, s := range stretches {
+		list = append(list, map[string]any{
+			"id":        s.ID,
+			"firstTime": s.FirstTime,
+			"lastTime":  s.LastTime,
+			"records":   s.Records,
+			"startedAt": s.StartedAt.UTC().Format(time.RFC3339),
+			"static":    base64.StdEncoding.EncodeToString(s.Static),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"now":         now,
+		"recordBytes": telemetry.RecordBytes,
+		"packetBytes": telemetry.PacketBytes,
+		"keepSeconds": 900,
+		"recording":   recording,
+		"stretches":   list,
+	})
+}
+
+// telemetryRecords answers with the records of one stretch, built in memory first so the
+// answer has a Content-Length. The log line gets the byte count and nothing of the data.
+func (h *handler) telemetryRecords(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	id, err := strconv.Atoi(q.Get("stretch"))
+	from, to, every := int64(math.MinInt64), int64(math.MaxInt64), int64(1)
+	bad := err != nil || !q.Has("stretch")
+	if q.Has("from") {
+		from, err = strconv.ParseInt(q.Get("from"), 10, 64)
+		bad = bad || err != nil
+	}
+	if q.Has("to") {
+		to, err = strconv.ParseInt(q.Get("to"), 10, 64)
+		bad = bad || err != nil
+	}
+	if q.Has("every") {
+		every, err = strconv.ParseInt(q.Get("every"), 10, 64)
+		bad = bad || err != nil || every < 1 || every > 1000
+	}
+	if bad {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad-request"})
+		return
+	}
+	data, ok := h.cfg.Telemetry.Records(nil, id, from, to, int(every))
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no-stretch"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.WriteHeader(http.StatusOK)
+	w.Write(data)
+	note(w, " bytes=%d", len(data))
 }
 
 func writeStoreError(w http.ResponseWriter, err error) {

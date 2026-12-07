@@ -18,6 +18,7 @@ import (
 	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/bridge"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
 
 var version = "dev"
@@ -70,6 +71,10 @@ func main() {
 	lg.Printf("save folder: %s", saveDir)
 	lg.Printf("backups folder: %s", backupDir)
 
+	ctx, stop := context.WithCancel(context.Background())
+	rec := telemetry.New(telemetry.Config{GameRunning: game.Running, Log: lg.Printf})
+	go rec.Run(ctx)
+
 	handler := bridge.NewHandler(bridge.Config{
 		Store:       &bridge.Store{SaveDir: saveDir, BackupDir: backupDir, Now: time.Now},
 		Version:     version,
@@ -77,13 +82,13 @@ func main() {
 		Dev:         dev,
 		GameRunning: game.Running,
 		Log:         lg.Printf,
+		Telemetry:   rec,
 	})
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	go server.Serve(ln)
 
 	playStartSound(lg) // only here: not for --help, a second start or a failure
 
-	ctx, stop := context.WithCancel(context.Background())
 	runTray(ctx, backupDir, lg, func() {
 		stop()
 		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)

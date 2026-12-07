@@ -22,6 +22,14 @@ A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It 
 - It does not touch any other file of the game. During a write, it puts a temporary file `.companion-*.tmp` next to the save, then renames it over the save.
 - It does not delete old backups.
 
+## What the app reads while the game runs
+
+While the game runs, the program reads the game's live driving data (speed, steering, pedals, tyres and so on). The game updates it about 333 times a second. The program keeps the last 15 minutes of driving, in memory only. When you close the program, or when 15 minutes have passed, the data is gone. The program writes none of it to disk.
+
+The data does not leave your PC. The program only answers the page https://acr-car-lab.fredmayor.me, on this PC, with the same checks as for the save file. The program does not read what the data means; the page does. The program does not read your player name.
+
+While the game runs, this costs about 1% of one processor core and up to 245 MB of memory. When the game is closed, it does nothing.
+
 ## Get it and start it
 
 1. Open https://github.com/fredmayor88/acr-car-lab-companion/releases/latest.
