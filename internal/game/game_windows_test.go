@@ -30,6 +30,10 @@ func TestDirs(t *testing.T) {
 	if err != nil || save != `C:\X\acr\Saved\SaveGames` {
 		t.Fatalf("SaveDir = %q, %v", save, err)
 	}
+	app, err := AppDir()
+	if err != nil || app != `C:\X\ACR Car Lab Companion` {
+		t.Fatalf("AppDir = %q, %v", app, err)
+	}
 	backup, err := BackupDir()
 	if err != nil || backup != `C:\X\ACR Car Lab Companion\Backups` {
 		t.Fatalf("BackupDir = %q, %v", backup, err)

@@ -30,13 +30,22 @@ func SaveDir() (string, error) {
 	return filepath.Join(dir, "acr", "Saved", "SaveGames"), nil
 }
 
-// BackupDir is the app's own backup folder.
-func BackupDir() (string, error) {
+// AppDir is the app's own folder: the log, and the Backups folder.
+func AppDir() (string, error) {
 	dir, err := localAppData()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "ACR Car Lab Companion", "Backups"), nil
+	return filepath.Join(dir, "ACR Car Lab Companion"), nil
+}
+
+// BackupDir is the app's own backup folder.
+func BackupDir() (string, error) {
+	dir, err := AppDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "Backups"), nil
 }
 
 // Running reports whether a process named acr.exe exists, in any letter case.

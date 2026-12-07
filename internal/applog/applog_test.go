@@ -1,0 +1,179 @@
+package applog
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func fixedClock() time.Time { return time.Date(2026, 12, 7, 9, 5, 3, 0, time.Local) }
+
+func readLog(t *testing.T, l *Log) string {
+	t.Helper()
+	b, err := os.ReadFile(l.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestLineFormat(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "app")
+	l := Open(dir, fixedClock, nil)
+	defer l.Close()
+	if l.Path() != filepath.Join(dir, "companion.log") {
+		t.Fatalf("Path = %q", l.Path())
+	}
+	l.Printf("started version=%s port=%d", "0.1.0", 48620)
+	l.Printf("quit")
+	want := "2026-12-07 09:05:03 started version=0.1.0 port=48620\n2026-12-07 09:05:03 quit\n"
+	if got := readLog(t, l); got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestNewlineInsideMessage(t *testing.T) {
+	l := Open(t.TempDir(), fixedClock, nil)
+	defer l.Close()
+	l.Printf("a\nb\r\nc\rd")
+	want := "2026-12-07 09:05:03 a b c d\n"
+	if got := readLog(t, l); got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestHiding(t *testing.T) {
+	hide := map[string]string{
+		`C:\Users\Fred`:               "%USERPROFILE%",
+		`C:\Users\Fred\AppData\Local`: "%LOCALAPPDATA%",
+		"":                            "never used",
+	}
+	l := Open(t.TempDir(), fixedClock, hide)
+	defer l.Close()
+	l.Printf(`save folder: c:\users\FRED\appdata\local\acr and C:\USERS\fred\Desktop`)
+	want := "2026-12-07 09:05:03 save folder: %LOCALAPPDATA%\\acr and %USERPROFILE%\\Desktop\n"
+	if got := readLog(t, l); got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestRotation(t *testing.T) {
+	dir := t.TempDir()
+	l := Open(dir, fixedClock, nil)
+	defer l.Close()
+	old := filepath.Join(dir, "companion-old.log")
+	if err := os.WriteFile(old, []byte("earlier\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	big := strings.Repeat("x", 1<<20) + "\n" // 1048577 bytes: larger than 1 MiB
+	if err := os.WriteFile(l.Path(), []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l.Printf("new line")
+	if got := readLog(t, l); got != "2026-12-07 09:05:03 new line\n" {
+		t.Fatalf("new file holds %d bytes, want only the new line", len(got))
+	}
+	b, err := os.ReadFile(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != big {
+		t.Fatalf("old file holds %d bytes, want the %d of the full file", len(b), len(big))
+	}
+}
+
+func TestNoRotationAtExactly1MiB(t *testing.T) {
+	dir := t.TempDir()
+	l := Open(dir, fixedClock, nil)
+	defer l.Close()
+	full := strings.Repeat("x", 1<<20-1) + "\n" // exactly 1048576 bytes
+	if err := os.WriteFile(l.Path(), []byte(full), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l.Printf("one more")
+	if _, err := os.Stat(filepath.Join(dir, "companion-old.log")); !os.IsNotExist(err) {
+		t.Fatalf("old file exists or stat failed: %v", err)
+	}
+}
+
+func TestRecent(t *testing.T) {
+	l := Open(t.TempDir(), fixedClock, nil)
+	defer l.Close()
+	if got := l.Recent(3); got != "" {
+		t.Fatalf("Recent of no file = %q", got)
+	}
+	l.Printf("one")
+	l.Printf("two")
+	if got, want := l.Recent(3), "2026-12-07 09:05:03 one\n2026-12-07 09:05:03 two\n"; got != want {
+		t.Fatalf("fewer: got %q want %q", got, want)
+	}
+	l.Printf("three")
+	l.Printf("four")
+	want := "2026-12-07 09:05:03 two\n2026-12-07 09:05:03 three\n2026-12-07 09:05:03 four\n"
+	if got := l.Recent(3); got != want {
+		t.Fatalf("more: got %q want %q", got, want)
+	}
+}
+
+func TestConcurrentPrintf(t *testing.T) {
+	l := Open(t.TempDir(), fixedClock, nil)
+	defer l.Close()
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range 50 {
+				l.Printf("writer %d line %d", i, j)
+			}
+		}()
+	}
+	wg.Wait()
+	lines := strings.Split(strings.TrimSuffix(readLog(t, l), "\n"), "\n")
+	if len(lines) != 1000 {
+		t.Fatalf("%d lines, want 1000", len(lines))
+	}
+	seen := map[string]bool{}
+	for _, line := range lines {
+		var i, j int
+		if _, err := fmt.Sscanf(line, "2026-12-07 09:05:03 writer %d line %d", &i, &j); err != nil {
+			t.Fatalf("broken line %q: %v", line, err)
+		}
+		seen[line] = true
+	}
+	if len(seen) != 1000 {
+		t.Fatalf("%d different lines, want 1000", len(seen))
+	}
+}
+
+func TestCannotOpen(t *testing.T) {
+	base := t.TempDir()
+	file := filepath.Join(base, "a-file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l := Open(filepath.Join(file, "app"), fixedClock, map[string]string{base: "%BASE%"})
+	defer l.Close()
+	l.Printf("goes nowhere")
+	got := l.Recent(200)
+	if !strings.HasPrefix(got, "The log could not be opened: ") || !strings.HasSuffix(got, "\n") ||
+		strings.Count(got, "\n") != 1 {
+		t.Fatalf("Recent = %q", got)
+	}
+	if strings.Contains(strings.ToLower(got), strings.ToLower(base)) || !strings.Contains(got, "%BASE%") {
+		t.Fatalf("Recent does not hide the folder: %q", got)
+	}
+}
+
+func TestEmptyDirCannotOpen(t *testing.T) {
+	l := Open("", fixedClock, nil)
+	defer l.Close()
+	l.Printf("goes nowhere")
+	if got := l.Recent(200); !strings.HasPrefix(got, "The log could not be opened: ") {
+		t.Fatalf("Recent = %q", got)
+	}
+}

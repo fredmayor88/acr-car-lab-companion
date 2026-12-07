@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +23,9 @@ type rig struct {
 	running bool
 	gameErr error
 	dev     bool
+
+	logMu sync.Mutex
+	lines []string // what the handler logged
 }
 
 func newRig(t *testing.T, dev bool) *rig {
@@ -35,8 +39,22 @@ func newRig(t *testing.T, dev bool) *rig {
 		GameRunning: func() (bool, error) {
 			return g.running, g.gameErr
 		},
+		Log: func(format string, args ...any) {
+			g.logMu.Lock()
+			defer g.logMu.Unlock()
+			g.lines = append(g.lines, fmt.Sprintf(format, args...))
+		},
 	})
 	return g
+}
+
+// logged returns the lines logged so far and forgets them.
+func (g *rig) logged() []string {
+	g.logMu.Lock()
+	defer g.logMu.Unlock()
+	lines := g.lines
+	g.lines = nil
+	return lines
 }
 
 func (g *rig) req(method, path, origin, host string, body []byte, ifMatch string) *httptest.ResponseRecorder {

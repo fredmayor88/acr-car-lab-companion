@@ -3,10 +3,13 @@ package bridge
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -24,6 +27,9 @@ type Config struct {
 	Port        int
 	Dev         bool
 	GameRunning func() (bool, error)
+	// Log, if set, gets one line per request, when the answer is sent. It never gets file
+	// contents or an ETag.
+	Log func(format string, args ...any)
 }
 
 // NewHandler serves the /v1/ API. Origin and Host are checked before anything else.
@@ -38,6 +44,80 @@ type handler struct {
 }
 
 func (h *handler) serve(w http.ResponseWriter, r *http.Request) {
+	if h.cfg.Log == nil {
+		h.route(w, r)
+		return
+	}
+	a := &answer{ResponseWriter: w}
+	h.route(a, r)
+	if a.status == 0 {
+		a.status = http.StatusOK
+	}
+	h.cfg.Log("%s %s origin=%s host=%s -> %d%s", clean(r.Method), clean(r.URL.Path),
+		clean(r.Header.Get("Origin")), clean(r.Host), a.status, a.note)
+}
+
+// answer remembers the status and the details of an answer, for the log line.
+type answer struct {
+	http.ResponseWriter
+	status int
+	note   string
+}
+
+func (a *answer) WriteHeader(code int) {
+	if a.status == 0 {
+		a.status = code
+	}
+	a.ResponseWriter.WriteHeader(code)
+}
+
+func (a *answer) Write(b []byte) (int, error) {
+	if a.status == 0 {
+		a.status = http.StatusOK
+	}
+	return a.ResponseWriter.Write(b)
+}
+
+func (a *answer) Unwrap() http.ResponseWriter { return a.ResponseWriter }
+
+// note adds text to the request's log line, if it is logged.
+func note(w http.ResponseWriter, format string, args ...any) {
+	if a, ok := w.(*answer); ok {
+		a.note += fmt.Sprintf(format, args...)
+	}
+}
+
+// unwrapped is the server's own writer, so http.MaxBytesReader can still close the
+// connection after a body that is too large.
+func unwrapped(w http.ResponseWriter) http.ResponseWriter {
+	if a, ok := w.(*answer); ok {
+		return a.ResponseWriter
+	}
+	return w
+}
+
+// clean makes text from the caller safe for one log line: no control characters, at most
+// 200 characters, "-" when empty.
+func clean(s string) string {
+	var b strings.Builder
+	n := 0
+	for _, c := range s {
+		if c < 0x20 || c == 0x7f {
+			continue
+		}
+		if n == 200 {
+			break
+		}
+		b.WriteRune(c)
+		n++
+	}
+	if b.Len() == 0 {
+		return "-"
+	}
+	return b.String()
+}
+
+func (h *handler) route(w http.ResponseWriter, r *http.Request) {
 	hd := w.Header()
 	hd.Set("Cache-Control", "no-store")
 	hd.Set("Vary", "Origin")
@@ -118,6 +198,8 @@ func (h *handler) status(w http.ResponseWriter) {
 		return
 	}
 	save := map[string]any{"found": false}
+	note(w, " game=%s save=%s", map[bool]string{true: "running", false: "not-running"}[running],
+		map[bool]string{true: "found", false: "missing"}[info.Found])
 	if info.Found {
 		save = map[string]any{
 			"found":    true,
@@ -153,7 +235,7 @@ func (h *handler) putSave(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusPreconditionRequired, map[string]any{"error": "no-if-match"})
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxSaveBytes+1))
+	body, err := io.ReadAll(http.MaxBytesReader(unwrapped(w), r.Body, MaxSaveBytes+1))
 	if err != nil || CheckSave(body) != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": ErrNotSave.Error()})
 		return
@@ -178,6 +260,7 @@ func (h *handler) putSave(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	note(w, " backup=%s bytes=%d", filepath.Base(backup), len(body))
 	writeJSON(w, http.StatusOK, map[string]any{"etag": etag, "backup": backup})
 }
 
@@ -199,6 +282,14 @@ func writeFailed(w http.ResponseWriter, err error) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	if m, ok := v.(map[string]any); ok {
+		if e, ok := m["error"].(string); ok {
+			note(w, " error=%s", e)
+		}
+		if reason, ok := m["reason"].(string); ok {
+			note(w, " reason=%s", reason)
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
