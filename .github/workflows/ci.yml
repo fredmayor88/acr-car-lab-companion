@@ -12,3 +12,7 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      # the recorder and the bridge share state between goroutines; the race detector needs cgo
+      - run: go test -race ./internal/telemetry/ ./internal/bridge/
+        env:
+          CGO_ENABLED: 1
