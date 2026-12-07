@@ -3,6 +3,7 @@
 package applog
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -83,11 +84,14 @@ func (l *Log) Printf(format string, args ...any) {
 	if l.openErr != nil || l.closed {
 		return
 	}
+	flags := os.O_APPEND | os.O_CREATE | os.O_WRONLY
 	if info, err := os.Stat(l.path); err == nil && info.Size() > maxSize {
-		os.Rename(l.path, filepath.Join(filepath.Dir(l.path), oldName))
+		if os.Rename(l.path, filepath.Join(filepath.Dir(l.path), oldName)) != nil {
+			flags |= os.O_TRUNC // the old file is in the way: start over, so the size cap holds
+		}
 	}
 	// Open for each line: another process may append too, and nothing waits in a buffer.
-	f, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(l.path, flags, 0o644)
 	if err != nil {
 		return
 	}
@@ -109,6 +113,8 @@ func (l *Log) Recent(n int) string {
 	if err != nil {
 		return l.hidden("The log could not be read: "+err.Error()) + "\n"
 	}
+	// A power cut can leave zero bytes in the file; the clipboard takes no NUL.
+	data = bytes.ReplaceAll(data, []byte{0}, nil)
 	lines := strings.SplitAfter(string(data), "\n")
 	if lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]

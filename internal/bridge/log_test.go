@@ -43,6 +43,13 @@ func TestLogHostileOrigin(t *testing.T) {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 
+	// NEL, line separator, paragraph separator, right-to-left override, zero-width space, DEL.
+	g.req("GET", "/v1/status", "a\u0085b\u2028c\u2029d\u202ee\u200bf\x7f", "127.0.0.1:48620", nil, "")
+	want = "GET /v1/status origin=abcdef host=127.0.0.1:48620 -> 403 error=forbidden"
+	if got := oneLine(t, g); got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+
 	long := strings.Repeat("a", 500)
 	g.req("GET", "/v1/status", long, "127.0.0.1:48620", nil, "")
 	want = "GET /v1/status origin=" + strings.Repeat("a", 200) + " host=127.0.0.1:48620 -> 403 error=forbidden"

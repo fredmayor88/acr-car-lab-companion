@@ -3,39 +3,83 @@
 package main
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestParseArgs(t *testing.T) {
 	cases := []struct {
-		args    []string
-		dev, ok bool
+		args      []string
+		dev, help bool
+		unknown   []string
 	}{
-		{nil, false, true},
-		{[]string{"--dev"}, true, true},
-		{[]string{"-dev"}, true, true},
-		{[]string{"--dev=false"}, false, false},
-		{[]string{"-h"}, false, false},
-		{[]string{"--help"}, false, false},
-		{[]string{"--nope"}, false, false},
-		{[]string{"dev"}, false, false},
-		{[]string{"--dev", "--dev"}, false, false},
-		{[]string{"--dev", "x"}, false, false},
+		{nil, false, false, nil},
+		{[]string{"--dev"}, true, false, nil},
+		{[]string{"-dev"}, true, false, nil},
+		{[]string{"--dev", "--dev"}, true, false, nil},
+		{[]string{"--help"}, false, true, nil},
+		{[]string{"-h"}, false, true, nil},
+		{[]string{"-help"}, false, true, nil},
+		{[]string{"--dev", "--help"}, true, true, nil},
+		{[]string{"--dev=false"}, false, false, []string{"--dev=false"}},
+		{[]string{"--nope"}, false, false, []string{"--nope"}},
+		{[]string{"dev"}, false, false, []string{"dev"}},
+		{[]string{"--dev", "x"}, true, false, []string{"x"}},
+		{[]string{"--nope", "--dev", "--other"}, true, false, []string{"--nope", "--other"}},
 	}
 	for _, c := range cases {
-		dev, ok := parseArgs(c.args)
-		if dev != c.dev || ok != c.ok {
-			t.Errorf("parseArgs(%q) = %v, %v; want %v, %v", c.args, dev, ok, c.dev, c.ok)
+		dev, help, unknown := parseArgs(c.args)
+		if dev != c.dev || help != c.help || !reflect.DeepEqual(unknown, c.unknown) {
+			t.Errorf("parseArgs(%q) = %v, %v, %q; want %v, %v, %q",
+				c.args, dev, help, unknown, c.dev, c.help, c.unknown)
 		}
 	}
 }
 
-func TestUnknownOptionText(t *testing.T) {
-	got := unknownOption([]string{"--dev", "x"})
-	want := `ACR Car Lab Companion did not start: it does not know the option "--dev x". The only option is --dev.`
+func TestUnrecognizedText(t *testing.T) {
+	got := unrecognized([]string{"--nope"})
+	want := "Unrecognized option: --nope. Run acr-car-lab-companion.exe --help to see the supported options."
+	if got != want {
+		t.Fatalf("one:\ngot  %q\nwant %q", got, want)
+	}
+	got = unrecognized([]string{"--nope", "--other"})
+	want = "Unrecognized options: --nope --other. Run acr-car-lab-companion.exe --help to see the supported options."
+	if got != want {
+		t.Fatalf("several:\ngot  %q\nwant %q", got, want)
+	}
+}
+
+func TestHelpText(t *testing.T) {
+	got := helpText("0.2.0")
+	want := "ACR Car Lab Companion 0.2.0\n" +
+		"\n" +
+		"Usage: acr-car-lab-companion.exe [options]\n" +
+		"\n" +
+		"Options:\n" +
+		"  --dev     Also answer pages served from localhost.\n" +
+		"  --help    Show this message."
 	if got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestHidden(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", `C:\Users\Name\AppData\Local`)
+	t.Setenv("USERPROFILE", `C:\Users\Name`)
+	want := map[string]string{
+		`C:\Users\Name\AppData\Local`: "%LOCALAPPDATA%",
+		`C:/Users/Name/AppData/Local`: "%LOCALAPPDATA%",
+		`C:\Users\Name`:               "%USERPROFILE%",
+		`C:/Users/Name`:               "%USERPROFILE%",
+	}
+	if got := hidden(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+
+	t.Setenv("USERPROFILE", "")
+	if got := hidden(); len(got) != 2 {
+		t.Fatalf("an empty value must be skipped: %q", got)
 	}
 }
 

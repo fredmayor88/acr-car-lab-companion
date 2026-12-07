@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const Protocol = 1
@@ -96,13 +97,13 @@ func unwrapped(w http.ResponseWriter) http.ResponseWriter {
 	return w
 }
 
-// clean makes text from the caller safe for one log line: no control characters, at most
-// 200 characters, "-" when empty.
+// clean makes text from the caller safe for one log line: no control, format (bidi,
+// zero-width), line or paragraph separator characters, at most 200 characters, "-" when empty.
 func clean(s string) string {
 	var b strings.Builder
 	n := 0
 	for _, c := range s {
-		if c < 0x20 || c == 0x7f {
+		if unicode.IsControl(c) || unicode.In(c, unicode.Cf, unicode.Zl, unicode.Zp) {
 			continue
 		}
 		if n == 200 {

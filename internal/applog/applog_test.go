@@ -177,3 +177,38 @@ func TestEmptyDirCannotOpen(t *testing.T) {
 		t.Fatalf("Recent = %q", got)
 	}
 }
+
+func TestRotationWhenRenameFails(t *testing.T) {
+	dir := t.TempDir()
+	l := Open(dir, fixedClock, nil)
+	defer l.Close()
+	// A folder in the old file's place makes the rename fail.
+	if err := os.Mkdir(filepath.Join(dir, "companion-old.log"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	big := strings.Repeat("x", 1<<20) + "\n"
+	if err := os.WriteFile(l.Path(), []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l.Printf("new line")
+	if got := readLog(t, l); got != "2026-12-07 09:05:03 new line\n" {
+		t.Fatalf("file holds %d bytes, want only the new line", len(got))
+	}
+}
+
+func TestRecentDropsNUL(t *testing.T) {
+	l := Open(t.TempDir(), fixedClock, nil)
+	defer l.Close()
+	l.Printf("before")
+	f, err := os.OpenFile(l.Path(), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Write([]byte("\x00\x00\x00\x00"))
+	f.Close()
+	l.Printf("after")
+	want := "2026-12-07 09:05:03 before\n2026-12-07 09:05:03 after\n"
+	if got := l.Recent(200); got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}

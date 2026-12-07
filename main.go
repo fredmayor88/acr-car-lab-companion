@@ -29,6 +29,17 @@ func main() {
 	lg := applog.Open(appDir, time.Now, hidden())
 	defer lg.Close()
 
+	// Before the single-instance check, so --help works while the app is running.
+	dev, help, unknown := parseArgs(os.Args[1:])
+	if len(unknown) > 0 {
+		fail(lg, unrecognized(unknown), 2)
+	}
+	if help {
+		lg.Printf("help shown")
+		messageBox(helpText(version), false)
+		os.Exit(0)
+	}
+
 	name, _ := windows.UTF16PtrFromString(`Local\acr-car-lab-companion`)
 	mutex, err := windows.CreateMutex(nil, false, name)
 	if err != nil {
@@ -40,11 +51,6 @@ func main() {
 		fail(lg, "Could not start: "+err.Error(), 1)
 	}
 	defer windows.CloseHandle(mutex)
-
-	dev, ok := parseArgs(os.Args[1:])
-	if !ok {
-		fail(lg, unknownOption(os.Args[1:]), 2)
-	}
 
 	saveDir, err := game.SaveDir()
 	if err != nil {
@@ -84,28 +90,51 @@ func main() {
 	})
 }
 
-// parseArgs accepts no arguments, or exactly one: --dev or -dev.
-func parseArgs(args []string) (dev bool, ok bool) {
-	switch {
-	case len(args) == 0:
-		return false, true
-	case len(args) == 1 && (args[0] == "--dev" || args[0] == "-dev"):
-		return true, true
+// parseArgs sorts the arguments: --dev and -dev set dev; --help, -help and -h set help;
+// everything else goes to unknown, in order. Repeats are fine.
+func parseArgs(args []string) (dev, help bool, unknown []string) {
+	for _, a := range args {
+		switch a {
+		case "--dev", "-dev":
+			dev = true
+		case "--help", "-help", "-h":
+			help = true
+		default:
+			unknown = append(unknown, a)
+		}
 	}
-	return false, false
+	return dev, help, unknown
 }
 
-func unknownOption(args []string) string {
-	return fmt.Sprintf(`%s did not start: it does not know the option "%s". The only option is --dev.`,
-		title, strings.Join(args, " "))
+// unrecognized is the failure text for the arguments parseArgs does not recognize.
+func unrecognized(unknown []string) string {
+	word := "option"
+	if len(unknown) > 1 {
+		word = "options"
+	}
+	return fmt.Sprintf("Unrecognized %s: %s. Run acr-car-lab-companion.exe --help to see the supported options.",
+		word, strings.Join(unknown, " "))
+}
+
+// helpText is the text of the --help box.
+func helpText(version string) string {
+	return title + " " + version + "\n" +
+		"\n" +
+		"Usage: acr-car-lab-companion.exe [options]\n" +
+		"\n" +
+		"Options:\n" +
+		"  --dev     Also answer pages served from localhost.\n" +
+		"  --help    Show this message."
 }
 
 // hidden maps the user's own folders to their variable names, so the log carries no user name.
+// Each folder is also hidden in its forward-slash form.
 func hidden() map[string]string {
 	hide := map[string]string{}
 	for _, v := range []string{"LOCALAPPDATA", "USERPROFILE"} {
 		if dir := os.Getenv(v); dir != "" {
 			hide[dir] = "%" + v + "%"
+			hide[strings.ReplaceAll(dir, `\`, "/")] = "%" + v + "%"
 		}
 	}
 	return hide

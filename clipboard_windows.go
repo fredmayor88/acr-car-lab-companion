@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"runtime"
 	"time"
 	"unsafe"
 
@@ -28,29 +29,20 @@ var (
 	procGlobalFree   = kernel32.NewProc("GlobalFree")
 )
 
-// copyText puts text on the clipboard as Unicode text.
+// copyText puts text on the clipboard as Unicode text. On failure the clipboard keeps what
+// it had.
 func copyText(text string) error {
+	// Windows ties an open clipboard to the thread that opened it.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
 	u, err := windows.UTF16FromString(text)
 	if err != nil {
 		return err
 	}
 
-	// Another program may hold the clipboard for a moment.
-	for try := 1; ; try++ {
-		r, _, err := procOpenClip.Call(0)
-		if r != 0 {
-			break
-		}
-		if try == 10 {
-			return fmt.Errorf("open the clipboard: %w", err)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	defer procCloseClip.Call()
-
-	if r, _, err := procEmptyClip.Call(); r == 0 {
-		return fmt.Errorf("empty the clipboard: %w", err)
-	}
+	// Fill the memory first, so nothing below can fail after the clipboard is emptied
+	// except SetClipboardData itself.
 	size := uintptr(len(u)) * 2 // UTF-16, with the terminating zero
 	mem, _, err := procGlobalAlloc.Call(gmemMoveable, size)
 	if mem == 0 {
@@ -65,6 +57,24 @@ func copyText(text string) error {
 	copy(dst, u)
 	procGlobalUnlock.Call(mem)
 
+	// Another program may hold the clipboard for a moment.
+	for try := 1; ; try++ {
+		r, _, err := procOpenClip.Call(0)
+		if r != 0 {
+			break
+		}
+		if try == 10 {
+			procGlobalFree.Call(mem)
+			return fmt.Errorf("open the clipboard: %w", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	defer procCloseClip.Call()
+
+	if r, _, err := procEmptyClip.Call(); r == 0 {
+		procGlobalFree.Call(mem)
+		return fmt.Errorf("empty the clipboard: %w", err)
+	}
 	if r, _, err := procSetClipData.Call(cfUnicodeText, mem); r == 0 {
 		procGlobalFree.Call(mem) // the system owns the memory only after a successful call
 		return fmt.Errorf("set the clipboard: %w", err)
