@@ -1,0 +1,35 @@
+name: Release
+on:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test
+        shell: bash
+        run: go test ./...
+      - name: Build
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          go build -ldflags "-H=windowsgui -s -w -X main.version=${version}" -o acr-car-lab-companion.exe .
+      - name: Checksum
+        shell: bash
+        run: |
+          hash=$(sha256sum acr-car-lab-companion.exe | cut -d' ' -f1)
+          printf '%s  %s\n' "$hash" "acr-car-lab-companion.exe" > acr-car-lab-companion.exe.sha256
+          sha256sum -c acr-car-lab-companion.exe.sha256
+      - name: Draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes "" acr-car-lab-companion.exe acr-car-lab-companion.exe.sha256
