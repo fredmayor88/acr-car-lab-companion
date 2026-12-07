@@ -64,9 +64,20 @@ func (g *fakeGame) close() {
 	}
 }
 
-// write puts a packet in the physics page: byte(id) at offset 799 first, then id at offset 0.
+// write puts a live packet in the physics page: 1 at offset 4 (so the packet is never empty,
+// even when byte(id) is 0) and byte(id) at offset 799 first, then id at offset 0.
 func (g *fakeGame) write(id uint32) {
+	g.phys[4] = 1
 	g.phys[799] = byte(id)
+	atomic.StoreUint32((*uint32)(unsafe.Pointer(&g.phys[0])), id)
+}
+
+// writeEmpty puts an empty packet in the physics page, as the game does in a pause: bytes 4
+// and up zero first, then id at offset 0.
+func (g *fakeGame) writeEmpty(id uint32) {
+	for i := 4; i < len(g.phys); i++ {
+		g.phys[i] = 0
+	}
 	atomic.StoreUint32((*uint32)(unsafe.Pointer(&g.phys[0])), id)
 }
 

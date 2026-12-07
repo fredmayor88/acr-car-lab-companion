@@ -1,6 +1,6 @@
 // Package telemetry keeps the game's physics packets of the last 15 minutes in memory. It knows
 // nothing about what the bytes mean: a packet is kept when its first four bytes (the packet
-// number) change.
+// number) change and the bytes after them are not all zero.
 package telemetry
 
 import (
@@ -65,11 +65,14 @@ type Recorder struct {
 
 	// Used by Run's goroutine only.
 	phys, static *view
-	reopened     bool // the pages were opened since the last kept record
-	openFailed   bool // an open failure was logged
-	checkFailed  bool // a GameRunning failure was logged
-	sending      bool // the game's data appeared and has not stopped
-	sent         int  // records kept since the data appeared
+	reopened     bool   // the pages were opened since the last kept record
+	looked       bool   // a packet was looked at since the pages were opened
+	lookedID     uint32 // number of the packet looked at last, kept or not
+	emptySeen    bool   // an empty packet was seen since the last kept record
+	openFailed   bool   // an open failure was logged
+	checkFailed  bool   // a GameRunning failure was logged
+	sending      bool   // the game's data appeared and has not stopped
+	sent         int    // records kept since the data appeared
 	packet       [PacketBytes]byte
 	nextID       int
 
@@ -221,7 +224,7 @@ func (r *Recorder) check() {
 		r.cfg.Log("telemetry: opened the game's data")
 		r.openFailed = false
 	}
-	r.reopened = true
+	r.reopened, r.looked = true, false
 	r.open.Store(true)
 }
 
@@ -238,13 +241,20 @@ func (r *Recorder) shut() {
 	}
 }
 
-// look keeps the physics page's packet if its number changed and it is not all zero.
+// look copies the physics page's packet if its number differs from the packet looked at last.
+// An empty packet (bytes 4 and up all zero: the menus, a pause, the result screen, the game's
+// own replay) is not kept; any other packet is kept if its number differs from the last kept
+// record's.
 func (r *Recorder) look() {
 	now := r.clock()
-	if id := pageID(r.phys.data); r.total == 0 || id != r.lastID {
+	if id := pageID(r.phys.data); !r.looked || id != r.lookedID {
 		r.copyPacket(id)
 		id = binary.LittleEndian.Uint32(r.packet[:])
-		if (r.total == 0 || id != r.lastID) && !allZero(r.packet[:]) {
+		r.looked, r.lookedID = true, id
+		switch {
+		case allZero(r.packet[4:]):
+			r.emptySeen = true
+		case r.total == 0 || id != r.lastID:
 			r.keep(now, id)
 			return
 		}
@@ -269,9 +279,10 @@ func (r *Recorder) copyPacket(id uint32) {
 // keep adds r.packet to the ring as a record at time now.
 func (r *Recorder) keep(now int64, id uint32) {
 	var fresh *stretch
-	// The packet number did not go up (with wrap-around), the game was silent, or the pages
-	// were opened again: a new stretch.
-	if r.total == 0 || r.reopened || now-r.lastTime > gap || int32(id-r.lastID) <= 0 {
+	// The packet number did not go up from the last kept record's (with wrap-around), the game
+	// was silent, an empty packet came between (a pause, however short), or the pages were
+	// opened again: a new stretch.
+	if r.total == 0 || r.reopened || r.emptySeen || now-r.lastTime > gap || int32(id-r.lastID) <= 0 {
 		fresh = &stretch{Stretch: Stretch{
 			ID:        r.nextID,
 			StartedAt: r.cfg.Now().UTC(),
@@ -279,7 +290,7 @@ func (r *Recorder) keep(now int64, id uint32) {
 		}}
 		copy(fresh.Static, r.static.data[:StaticBytes])
 		r.nextID++
-		r.reopened = false
+		r.reopened, r.emptySeen = false, false
 	}
 	r.put(now, r.packet[:], fresh)
 	if !r.sending {

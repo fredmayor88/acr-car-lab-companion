@@ -239,7 +239,62 @@ func TestZeroPacketsAreNotKept(t *testing.T) {
 	x.g.clear()
 	time.Sleep(100 * time.Millisecond)
 	if _, recording, ss := x.r.Index(); len(ss) != 0 || recording {
-		t.Fatalf("kept %+v, recording %v", ss, recording)
+		t.Fatalf("all zero: kept %+v, recording %v", ss, recording)
+	}
+	for id := uint32(1); id <= 50; id++ {
+		x.g.writeEmpty(id)
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if _, recording, ss := x.r.Index(); len(ss) != 0 || recording {
+		t.Fatalf("empty packets: kept %+v, recording %v", ss, recording)
+	}
+}
+
+func TestEmptyPacketsAreNotKeptAndCutTheStretch(t *testing.T) {
+	x := start(t, 0, true)
+	x.writeIDs(1, 100)
+	for id := uint32(101); id <= 400; id++ { // a pause: 0.3 s, under the 1 s rule
+		x.g.writeEmpty(id)
+		time.Sleep(time.Millisecond)
+	}
+	x.writeIDs(401, 500)
+	x.waitKept(t, 200)
+
+	ss := stretches(t, x.r, 2)
+	if ss[0].Records != 100 || ss[1].Records != 100 {
+		t.Fatalf("records %d and %d, want 100 and 100", ss[0].Records, ss[1].Records)
+	}
+	for _, s := range ss {
+		b, _ := x.r.Records(nil, s.ID, math.MinInt64, math.MaxInt64, 1)
+		for i := 0; i < len(b); i += RecordBytes {
+			if bytes.Count(b[i+8+4:i+RecordBytes], []byte{0}) == PacketBytes-4 {
+				t.Fatalf("stretch %d keeps an empty packet, id %d", s.ID, binary.LittleEndian.Uint32(b[i+8:]))
+			}
+		}
+	}
+	if got := x.all(t, ss[1].ID); got[0].id != 401 {
+		t.Fatalf("second stretch starts at id %d, want 401", got[0].id)
+	}
+	if !bytes.Equal(ss[1].Static, bytes.Repeat([]byte{0x55}, StaticBytes)) {
+		t.Fatalf("second stretch's Static = %x", ss[1].Static)
+	}
+}
+
+func TestOneEmptyPacketCuts(t *testing.T) {
+	x := start(t, 0, true)
+	x.writeIDs(1, 50)
+	x.g.writeEmpty(51)
+	time.Sleep(3 * time.Millisecond)
+	x.writeIDs(52, 100)
+	x.waitKept(t, 99)
+
+	ss := stretches(t, x.r, 2)
+	if ss[0].Records != 50 || ss[1].Records != 49 {
+		t.Fatalf("records %d and %d, want 50 and 49", ss[0].Records, ss[1].Records)
+	}
+	if got := x.all(t, ss[1].ID); got[0].id != 52 {
+		t.Fatalf("second stretch starts at id %d, want 52", got[0].id)
 	}
 }
 
