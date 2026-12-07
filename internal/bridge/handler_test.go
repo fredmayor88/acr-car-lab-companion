@@ -1,0 +1,359 @@
+package bridge
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+type rig struct {
+	t       *testing.T
+	store   *Store
+	h       http.Handler
+	running bool
+	gameErr error
+	dev     bool
+}
+
+func newRig(t *testing.T, dev bool) *rig {
+	t.Helper()
+	g := &rig{t: t, store: newStore(t), dev: dev}
+	g.h = NewHandler(Config{
+		Store:   g.store,
+		Version: "0.1.0",
+		Port:    48620,
+		Dev:     dev,
+		GameRunning: func() (bool, error) {
+			return g.running, g.gameErr
+		},
+	})
+	return g
+}
+
+func (g *rig) req(method, path, origin, host string, body []byte, ifMatch string) *httptest.ResponseRecorder {
+	g.t.Helper()
+	r := httptest.NewRequest(method, path, bytes.NewReader(body))
+	r.Host = host
+	if origin != "" {
+		r.Header.Set("Origin", origin)
+	}
+	if ifMatch != "" {
+		r.Header.Set("If-Match", ifMatch)
+	}
+	w := httptest.NewRecorder()
+	g.h.ServeHTTP(w, r)
+	return w
+}
+
+// do sends a request as the site's page, to the first port on 127.0.0.1.
+func (g *rig) do(method, path string, body []byte, ifMatch string) *httptest.ResponseRecorder {
+	g.t.Helper()
+	return g.req(method, path, SiteOrigin, "127.0.0.1:48620", body, ifMatch)
+}
+
+func jsonBody(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatalf("body is not JSON: %q: %v", w.Body.String(), err)
+	}
+	return m
+}
+
+func backupCount(t *testing.T, s *Store) int {
+	t.Helper()
+	entries, err := os.ReadDir(s.BackupDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(entries)
+}
+
+func TestStatus(t *testing.T) {
+	g := newRig(t, false)
+	data := validSave("status")
+	p := writeSave(t, g.store, data)
+	mod := time.Date(2026, 12, 6, 23, 21, 46, 0, time.UTC)
+	if err := os.Chtimes(p, mod, mod); err != nil {
+		t.Fatal(err)
+	}
+	w := g.do("GET", "/v1/status", nil, "")
+	if w.Code != 200 {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	want := map[string]any{
+		"name":     "acr-car-lab-companion",
+		"version":  "0.1.0",
+		"protocol": float64(1),
+		"game":     map[string]any{"running": false},
+		"save": map[string]any{
+			"found":    true,
+			"etag":     ETag(data),
+			"size":     float64(len(data)),
+			"modified": "2026-12-06T23:21:46Z",
+		},
+	}
+	if got := jsonBody(t, w); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v\nwant %v", got, want)
+	}
+}
+
+func TestStatusReportsRunningGame(t *testing.T) {
+	g := newRig(t, false)
+	g.running = true
+	got := jsonBody(t, g.do("GET", "/v1/status", nil, ""))
+	if !reflect.DeepEqual(got["game"], map[string]any{"running": true}) {
+		t.Fatalf("game = %v", got["game"])
+	}
+}
+
+func TestStatusWithoutSaveFolder(t *testing.T) {
+	g := newRig(t, false) // SaveDir does not exist
+	w := g.do("GET", "/v1/status", nil, "")
+	if w.Code != 200 {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	if got := jsonBody(t, w)["save"]; !reflect.DeepEqual(got, map[string]any{"found": false}) {
+		t.Fatalf("save = %v", got)
+	}
+	w = g.do("GET", "/v1/save", nil, "")
+	if w.Code != 404 || !reflect.DeepEqual(jsonBody(t, w), map[string]any{"error": "no-save"}) {
+		t.Fatalf("GET save: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestGetSave(t *testing.T) {
+	g := newRig(t, false)
+	data := validSave("get")
+	writeSave(t, g.store, data)
+	w := g.do("GET", "/v1/save", nil, "")
+	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), data) {
+		t.Fatalf("status %d, body %q", w.Code, w.Body)
+	}
+	if got := w.Header().Get("ETag"); got != ETag(data) {
+		t.Fatalf("ETag = %s", got)
+	}
+	if got := w.Header().Get("Content-Type"); got != "application/octet-stream" {
+		t.Fatalf("Content-Type = %s", got)
+	}
+}
+
+func TestPutSave(t *testing.T) {
+	g := newRig(t, false)
+	old, fresh := validSave("old"), validSave("new")
+	p := writeSave(t, g.store, old)
+	w := g.do("PUT", "/v1/save", fresh, ETag(old))
+	if w.Code != 200 {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	m := jsonBody(t, w)
+	if m["etag"] != ETag(fresh) {
+		t.Fatalf("etag = %v", m["etag"])
+	}
+	backup, _ := m["backup"].(string)
+	if !bytes.Equal(mustRead(t, backup), old) {
+		t.Fatalf("backup %q does not hold the old bytes", backup)
+	}
+	if !bytes.Equal(mustRead(t, p), fresh) {
+		t.Fatal("save does not hold the new bytes")
+	}
+}
+
+func TestPutRefusals(t *testing.T) {
+	old := validSave("old")
+	fresh := validSave("new")
+	tests := []struct {
+		name    string
+		running bool
+		save    bool
+		body    []byte
+		ifMatch string
+		status  int
+		code    string
+	}{
+		{"game running", true, true, fresh, ETag(old), 423, "game-running"},
+		{"wrong If-Match", false, true, fresh, `"abc"`, 409, "changed"},
+		{"no If-Match", false, true, fresh, "", 428, "no-if-match"},
+		{"If-Match without quotes", false, true, fresh, strings.Trim(ETag(old), `"`), 409, "changed"},
+		{"not a save", false, true, []byte("nope"), ETag(old), 400, "not-a-setups-save"},
+		{"no save file", false, false, fresh, ETag(old), 404, "no-save"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newRig(t, false)
+			g.running = tc.running
+			var p string
+			if tc.save {
+				p = writeSave(t, g.store, old)
+			}
+			w := g.do("PUT", "/v1/save", tc.body, tc.ifMatch)
+			if w.Code != tc.status {
+				t.Fatalf("status %d, want %d: %s", w.Code, tc.status, w.Body)
+			}
+			if got := jsonBody(t, w); !reflect.DeepEqual(got, map[string]any{"error": tc.code}) {
+				t.Fatalf("body %v", got)
+			}
+			if tc.save && !bytes.Equal(mustRead(t, p), old) {
+				t.Fatal("save changed")
+			}
+			if n := backupCount(t, g.store); n != 0 {
+				t.Fatalf("%d backups", n)
+			}
+		})
+	}
+}
+
+func TestPutBodyOverLimit(t *testing.T) {
+	g := newRig(t, false)
+	old := validSave("old")
+	p := writeSave(t, g.store, old)
+	for _, size := range []int{MaxSaveBytes + 1, MaxSaveBytes + 4096} {
+		body := append(validSave(""), bytes.Repeat([]byte("x"), size)...)[:size]
+		w := g.do("PUT", "/v1/save", body, ETag(old))
+		if w.Code != 400 || jsonBody(t, w)["error"] != "not-a-setups-save" {
+			t.Fatalf("size %d: %d %s", size, w.Code, w.Body)
+		}
+	}
+	if !bytes.Equal(mustRead(t, p), old) || backupCount(t, g.store) != 0 {
+		t.Fatal("something changed")
+	}
+}
+
+func TestGameCheckFailureRefusesTheWrite(t *testing.T) {
+	g := newRig(t, false)
+	g.gameErr = errors.New("cannot list processes")
+	old := validSave("old")
+	p := writeSave(t, g.store, old)
+	w := g.do("PUT", "/v1/save", validSave("new"), ETag(old))
+	if w.Code != 500 {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	m := jsonBody(t, w)
+	if m["error"] != "failed" || m["reason"] != "cannot list processes" {
+		t.Fatalf("body %v", m)
+	}
+	if !bytes.Equal(mustRead(t, p), old) || backupCount(t, g.store) != 0 {
+		t.Fatal("something changed")
+	}
+}
+
+func TestOriginAndHost(t *testing.T) {
+	tests := []struct {
+		name   string
+		dev    bool
+		origin string
+		host   string
+		want   int
+	}{
+		{"site", false, SiteOrigin, "127.0.0.1:48620", 200},
+		{"site on localhost host", false, SiteOrigin, "localhost:48620", 200},
+		{"no origin", false, "", "127.0.0.1:48620", 403},
+		{"evil origin", false, "https://evil.example", "127.0.0.1:48620", 403},
+		{"suffix origin", false, SiteOrigin + ".evil.example", "127.0.0.1:48620", 403},
+		{"http site", false, "http://acr-car-lab.fredmayor.me", "127.0.0.1:48620", 403},
+		{"evil host", false, SiteOrigin, "evil.example:48620", 403},
+		{"wrong port host", false, SiteOrigin, "127.0.0.1:9999", 403},
+		{"localhost origin without dev", false, "http://localhost:8123", "127.0.0.1:48620", 403},
+		{"dev localhost", true, "http://localhost:8123", "127.0.0.1:48620", 200},
+		{"dev 127.0.0.1", true, "http://127.0.0.1:8000", "127.0.0.1:48620", 200},
+		{"dev lookalike", true, "http://localhost.evil.example", "127.0.0.1:48620", 403},
+		{"dev https localhost", true, "https://localhost:8123", "127.0.0.1:48620", 403},
+		{"dev with credentials", true, "http://localhost@evil.example", "127.0.0.1:48620", 403},
+		{"dev evil still refused", true, "https://evil.example", "127.0.0.1:48620", 403},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newRig(t, tc.dev)
+			w := g.req("GET", "/v1/status", tc.origin, tc.host, nil, "")
+			if w.Code != tc.want {
+				t.Fatalf("status %d, want %d", w.Code, tc.want)
+			}
+		})
+	}
+}
+
+func TestPreflight(t *testing.T) {
+	g := newRig(t, false)
+	w := g.req("OPTIONS", "/v1/save", SiteOrigin, "127.0.0.1:48620", nil, "")
+	if w.Code != 204 {
+		t.Fatalf("status %d", w.Code)
+	}
+	want := map[string]string{
+		"Access-Control-Allow-Origin":          SiteOrigin,
+		"Access-Control-Allow-Methods":         "GET, PUT",
+		"Access-Control-Allow-Headers":         "If-Match, Content-Type",
+		"Access-Control-Allow-Private-Network": "true",
+	}
+	for k, v := range want {
+		if got := w.Header().Get(k); got != v {
+			t.Errorf("%s = %q, want %q", k, got, v)
+		}
+	}
+	w = g.req("OPTIONS", "/v1/save", "https://evil.example", "127.0.0.1:48620", nil, "")
+	if w.Code != 403 || w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("foreign preflight: %d, ACAO %q", w.Code, w.Header().Get("Access-Control-Allow-Origin"))
+	}
+}
+
+func TestEveryAnswerHeaders(t *testing.T) {
+	g := newRig(t, false)
+	old := validSave("old")
+	writeSave(t, g.store, old)
+	answers := map[string]*httptest.ResponseRecorder{
+		"status":    g.do("GET", "/v1/status", nil, ""),
+		"get":       g.do("GET", "/v1/save", nil, ""),
+		"put ok":    g.do("PUT", "/v1/save", validSave("new"), ETag(old)),
+		"put 428":   g.do("PUT", "/v1/save", validSave("x"), ""),
+		"put 400":   g.do("PUT", "/v1/save", []byte("nope"), ETag(old)),
+		"404":       g.do("GET", "/v1/nope", nil, ""),
+		"405":       g.do("DELETE", "/v1/save", nil, ""),
+		"preflight": g.req("OPTIONS", "/v1/save", SiteOrigin, "127.0.0.1:48620", nil, ""),
+	}
+	for name, w := range answers {
+		h := w.Header()
+		if h.Get("Cache-Control") != "no-store" || h.Get("Vary") != "Origin" ||
+			h.Get("Access-Control-Allow-Origin") != SiteOrigin ||
+			h.Get("Access-Control-Expose-Headers") != "ETag" {
+			t.Errorf("%s (%d): headers %v", name, w.Code, h)
+		}
+	}
+	// a refusal of the origin carries no CORS header but is still uncached
+	w := g.req("GET", "/v1/status", "https://evil.example", "127.0.0.1:48620", nil, "")
+	h := w.Header()
+	if w.Code != 403 || h.Get("Cache-Control") != "no-store" || h.Get("Vary") != "Origin" ||
+		h.Get("Access-Control-Allow-Origin") != "" || h.Get("Access-Control-Expose-Headers") != "" {
+		t.Fatalf("403 answer: %d %v", w.Code, h)
+	}
+}
+
+func TestUnknownPathAndMethod(t *testing.T) {
+	g := newRig(t, false)
+	writeSave(t, g.store, validSave("x"))
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/v1/nope", 404},
+		{"GET", "/", 404},
+		{"DELETE", "/v1/save", 405},
+		{"POST", "/v1/status", 405},
+	} {
+		if w := g.do(tc.method, tc.path, nil, ""); w.Code != tc.want {
+			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, w.Code, tc.want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(g.store.SaveDir, SaveName)); err != nil {
+		t.Fatal(err)
+	}
+}
