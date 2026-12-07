@@ -48,8 +48,9 @@ The letters and digits must be the same as the hash in `acr-car-lab-companion.ex
 
 ## Browsers
 
-- Chrome 158 on Windows 11: works. The first time you press **Connect**, Chrome asks for permission to let the site reach apps on this device. After you allow it, the page connects by itself on later visits. <!-- TODO(Fred's check): exact Chrome prompt text -->
-- Edge and Firefox: not tested.
+- Chrome 158 on Windows 11: works. The first time you press **Connect**, Chrome asks if the site may "access other apps and services on this device" (the words depend on Chrome's language). Press **Allow**. After that, the page connects by itself on later visits.
+- Firefox on Windows 11: works.
+- Edge: not tested.
 
 A browser that cannot reach the program keeps the normal flow of the page: open the save file, download the new file, copy it into the folder.
 
@@ -77,7 +78,14 @@ Click the icon to see:
 - **Game: running**, **Game: closed** or **Game: unknown** (not clickable)
 - **Open ACR Car Lab**: opens the site in your browser
 - **Open the backups folder**: opens the folder above
+- **Copy recent log lines**: copies the last lines of the log, to paste into a problem report
 - **Quit**: stops the program
+
+## If something goes wrong
+
+The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. Paths inside your user folder are written as `%LOCALAPPDATA%`, so the log does not carry your Windows user name.
+
+To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-car-lab-companion/issues.
 
 ## Build from source
 
@@ -91,6 +99,8 @@ go test ./...
 Add `-X main.version=0.1.0` inside the `-ldflags` text to set the version shown in the menu.
 
 The flag `--dev` also lets pages served from `http://localhost` or `http://127.0.0.1` use the program. Use it only to develop the page.
+
+An option the program does not know stops it with a message.
 
 ## Licence
 
