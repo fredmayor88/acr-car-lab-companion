@@ -366,6 +366,34 @@ func TestStaticSnapshotIs200Bytes(t *testing.T) {
 	}
 }
 
+func TestStaticTakenOnceTheGameWritesIt(t *testing.T) {
+	x := start(t, 0, true)
+	x.g.setStatic(0) // the game has not written the names yet
+	x.writeIDs(1, 10)
+	x.waitKept(t, 10)
+	ss := stretches(t, x.r, 1)
+	if !bytes.Equal(ss[0].Static, make([]byte, StaticBytes)) {
+		t.Fatalf("Static = %x, want all zero while the game has written nothing", ss[0].Static)
+	}
+	x.g.setStatic(0x55)
+	x.writeIDs(11, 20)
+	x.waitKept(t, 20)
+	ss = stretches(t, x.r, 1)
+	if !bytes.Equal(ss[0].Static, bytes.Repeat([]byte{0x55}, StaticBytes)) {
+		t.Fatalf("Static = %x, want the filled page", ss[0].Static)
+	}
+	// Once filled, it never changes: not to other bytes, not to zero.
+	x.g.setStatic(0x66)
+	x.writeIDs(21, 30)
+	x.g.setStatic(0)
+	x.writeIDs(31, 40)
+	x.waitKept(t, 40)
+	ss = stretches(t, x.r, 1)
+	if !bytes.Equal(ss[0].Static, bytes.Repeat([]byte{0x55}, StaticBytes)) {
+		t.Fatalf("Static = %x, want the first filled page kept", ss[0].Static)
+	}
+}
+
 func TestIdleWhenGameNotRunning(t *testing.T) {
 	x := start(t, 0, false)
 	time.Sleep(100 * time.Millisecond)

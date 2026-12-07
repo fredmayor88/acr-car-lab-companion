@@ -22,6 +22,7 @@ type fakeGame struct {
 	physH, staticH   windows.Handle
 	physAt, staticAt uintptr
 	phys             []byte
+	staticPage       []byte
 }
 
 // newFakeGame creates the stand-in's mappings. They are closed when the test ends.
@@ -45,11 +46,15 @@ func (g *fakeGame) open() { g.create(true) }
 // mapping is all zero. Unless mayExist, a mapping that already exists fails the test.
 func (g *fakeGame) create(mayExist bool) {
 	g.t.Helper()
-	var static []byte
 	g.physH, g.physAt, g.phys = createPage(g.t, g.physics, mayExist)
-	g.staticH, g.staticAt, static = createPage(g.t, g.static, mayExist)
-	for i := range static {
-		static[i] = 0x55
+	g.staticH, g.staticAt, g.staticPage = createPage(g.t, g.static, mayExist)
+	g.setStatic(0x55)
+}
+
+// setStatic fills the static page with b.
+func (g *fakeGame) setStatic(b byte) {
+	for i := range g.staticPage {
+		g.staticPage[i] = b
 	}
 }
 
@@ -60,7 +65,7 @@ func (g *fakeGame) close() {
 		windows.CloseHandle(g.physH)
 		windows.UnmapViewOfFile(g.staticAt)
 		windows.CloseHandle(g.staticH)
-		g.physAt, g.staticAt, g.phys = 0, 0, nil
+		g.physAt, g.staticAt, g.phys, g.staticPage = 0, 0, nil, nil
 	}
 }
 

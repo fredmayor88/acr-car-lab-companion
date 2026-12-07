@@ -47,13 +47,14 @@ type Stretch struct {
 	LastTime  int64
 	Records   int
 	StartedAt time.Time // wall clock of its first kept record, UTC
-	Static    []byte    // StaticBytes of the static page, copied at its first record; never changed
+	Static    []byte    // StaticBytes of the static page: copied at each record until the copy is not all zero (the game may not have written it yet), then never changed
 }
 
 // stretch is a Stretch and the number of its first record in the ring.
 type stretch struct {
 	Stretch
 	first int64
+	named bool // Static is not all zero: it is final
 }
 
 // Recorder keeps the game's physics packets in a ring in memory. Index and Records are safe to
@@ -289,15 +290,32 @@ func (r *Recorder) keep(now int64, id uint32) {
 			Static:    make([]byte, StaticBytes),
 		}}
 		copy(fresh.Static, r.static.data[:StaticBytes])
+		fresh.named = !allZero(fresh.Static)
 		r.nextID++
 		r.reopened, r.emptySeen = false, false
 	}
 	r.put(now, r.packet[:], fresh)
+	r.nameStretch()
 	if !r.sending {
 		r.cfg.Log("telemetry: the game's data appeared")
 		r.sending, r.sent = true, 0
 	}
 	r.sent++
+}
+
+// nameStretch gives the last stretch the static page's copy if it has none yet and the game has
+// written the page by now. Index hands out Static without copying it, so the slice is replaced
+// by a new one under mu, never changed in place.
+func (r *Recorder) nameStretch() {
+	s := &r.stretches[len(r.stretches)-1] // Run's goroutine is the only writer: no lock to read
+	if s.named || allZero(r.static.data[:StaticBytes]) {
+		return
+	}
+	static := make([]byte, StaticBytes)
+	copy(static, r.static.data[:StaticBytes])
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s.Static, s.named = static, true
 }
 
 // stopped logs that the game's data stopped.
