@@ -296,10 +296,12 @@ func TestEmptyPacketsAreNotKeptAndCutTheStretch(t *testing.T) {
 	x.waitKept(t, 200)
 
 	ss := stretches(t, x.r, 2)
-	if ss[1].FirstTime-ss[0].LastTime > gap {
-		// The machine stalled for over 1 s: the silence rule cut the stretch, not the empty
-		// packets, so this run proves nothing about them.
-		t.Skipf("the pause lasted %d µs, over the 1 s rule", ss[1].FirstTime-ss[0].LastTime)
+	// Every check below holds whatever cut the stretch. When the pause between the two stretches
+	// is under the 1 s rule (the normal run), only the empty packets can have cut it, so the
+	// two stretches prove they do. If a stall made the pause longer, the silence rule would
+	// have cut it as well: the run then proves less about the cause, but nothing is skipped.
+	if pause := ss[1].FirstTime - ss[0].LastTime; pause > gap {
+		t.Logf("the pause lasted %d µs, over the 1 s rule: the cut is not proof of the empty packets", pause)
 	}
 	if ss[0].Records != 100 || ss[1].Records != 100 {
 		t.Fatalf("records %d and %d, want 100 and 100", ss[0].Records, ss[1].Records)
@@ -478,7 +480,6 @@ func TestSurvivesMappingsVanishing(t *testing.T) {
 
 	// The game's mappings close while the recorder still holds them; the game comes back.
 	x.g.close()
-	x.settle(t)
 	x.g.open()
 	x.writeIDs(t, 1, 100)
 	x.waitKept(t, 200)
