@@ -48,7 +48,7 @@ The letters and digits must be the same as the hash in `acr-car-lab-companion.ex
 
 ## Browsers
 
-- Chrome 158 on Windows 11: works. The first time you press **Connect**, Chrome asks if the site may "access other apps and services on this device" (the words depend on Chrome's language). Press **Allow**. After that, the page connects by itself on later visits.
+- Chrome 158 on Windows 11: works. The first time you press **Connect**, Chrome asks if the site may "access other apps and services on this device". Press **Allow**. After that, the page connects by itself on later visits.
 - Firefox on Windows 11: works.
 - Edge: not tested.
 
@@ -100,7 +100,7 @@ Add `-X main.version=0.1.0` inside the `-ldflags` text to set the version shown 
 
 The flag `--dev` also lets pages served from `http://localhost` or `http://127.0.0.1` use the program. Use it only to develop the page.
 
-An option the program does not know stops it with a message.
+The option `--help` shows the supported options. An option the program does not recognize stops it with a message.
 
 ## Licence
 
