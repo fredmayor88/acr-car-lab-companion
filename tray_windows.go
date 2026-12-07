@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -56,10 +57,37 @@ func copyLog(lg *applog.Log) {
 	messageBox("The recent log lines are copied. Paste them into your message.", false)
 }
 
-func open(target string) {
-	t, _ := windows.UTF16PtrFromString(target)
+func open(target string) { shellOpen(target, "") }
+
+// shellOpen starts file (a program, folder or URL) with params. The error says only whether
+// it could be started.
+func shellOpen(file, params string) error {
+	f, _ := windows.UTF16PtrFromString(file)
 	op, _ := windows.UTF16PtrFromString("open")
-	windows.ShellExecute(0, op, t, nil, nil, windows.SW_SHOWNORMAL)
+	var p *uint16
+	if params != "" {
+		p, _ = windows.UTF16PtrFromString(params)
+	}
+	return windows.ShellExecute(0, op, f, p, nil, windows.SW_SHOWNORMAL)
+}
+
+// explorerTarget is what to start to show the log: Explorer with the file selected, or
+// the log's folder when there is no file yet.
+func explorerTarget(logPath string, exists bool) (file, params string) {
+	if exists {
+		return "explorer.exe", `/select,"` + logPath + `"`
+	}
+	return filepath.Dir(logPath), ""
+}
+
+func showLog(lg *applog.Log) {
+	_, err := os.Stat(lg.Path())
+	if err := shellOpen(explorerTarget(lg.Path(), err == nil)); err != nil {
+		reason := strings.TrimSuffix(winReason(err).Error(), ".")
+		showFailure(lg, fmt.Sprintf("Could not open Explorer: %s. The log file is %s.", reason, lg.Path()))
+		return
+	}
+	lg.Printf("log shown in Explorer")
 }
 
 func gameLine(running bool, err error) string {
@@ -85,6 +113,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, onQuit func(
 		site := systray.AddMenuItem("Open ACR Car Lab", "")
 		backups := systray.AddMenuItem("Open the backups folder", "")
 		copyLines := systray.AddMenuItem("Copy recent log lines", "")
+		showFile := systray.AddMenuItem("Show the log file in Explorer", "")
 		quit := systray.AddMenuItem("Quit", "")
 
 		go func() {
@@ -103,6 +132,8 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, onQuit func(
 					open(backupDir)
 				case <-copyLines.ClickedCh:
 					go copyLog(lg) // its message box waits for OK; the menu keeps working
+				case <-showFile.ClickedCh:
+					go showLog(lg)
 				case <-quit.ClickedCh:
 					lg.Printf("quit")
 					onQuit()

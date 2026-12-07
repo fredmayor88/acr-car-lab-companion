@@ -20,6 +20,7 @@ const (
 	fileName = "companion.log"
 	oldName  = "companion-old.log"
 	maxSize  = 1 << 20 // a write that finds the file larger than this starts a new one
+	hardMax  = 2 << 20 // if that rename fails, a file larger than this is emptied
 )
 
 // Log appends lines to <dir>\companion.log. Safe for concurrent use.
@@ -86,8 +87,10 @@ func (l *Log) Printf(format string, args ...any) {
 	}
 	flags := os.O_APPEND | os.O_CREATE | os.O_WRONLY
 	if info, err := os.Stat(l.path); err == nil && info.Size() > maxSize {
-		if os.Rename(l.path, filepath.Join(filepath.Dir(l.path), oldName)) != nil {
-			flags |= os.O_TRUNC // the old file is in the way: start over, so the size cap holds
+		// If the rename fails (the old file is held open, for example), keep appending and try
+		// again on the next write; start over only past hardMax, so the size cap still holds.
+		if os.Rename(l.path, filepath.Join(filepath.Dir(l.path), oldName)) != nil && info.Size() > hardMax {
+			flags |= os.O_TRUNC
 		}
 	}
 	// Open for each line: another process may append too, and nothing waits in a buffer.

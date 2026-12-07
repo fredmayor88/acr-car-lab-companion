@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestParseArgs(t *testing.T) {
@@ -92,5 +94,26 @@ func TestClipText(t *testing.T) {
 	}
 	if !strings.HasSuffix(clipText("dev", "10.0.1", ""), "Windows 10.0.1\n") {
 		t.Fatal("no lines: the header must still end in a newline")
+	}
+}
+
+func TestExplorerTarget(t *testing.T) {
+	p := `C:\X\ACR Car Lab Companion\companion.log`
+	file, params := explorerTarget(p, true)
+	if file != "explorer.exe" || params != `/select,"C:\X\ACR Car Lab Companion\companion.log"` {
+		t.Fatalf("file exists: got %q, %q", file, params)
+	}
+	file, params = explorerTarget(p, false)
+	if file != `C:\X\ACR Car Lab Companion` || params != "" {
+		t.Fatalf("no file: got %q, %q", file, params)
+	}
+}
+
+func TestWinReason(t *testing.T) {
+	if got := winReason(windows.Errno(0)).Error(); got != "unknown error" {
+		t.Fatalf("Errno(0): got %q", got)
+	}
+	if got := winReason(windows.ERROR_ACCESS_DENIED); got != windows.ERROR_ACCESS_DENIED {
+		t.Fatalf("a real error must pass through: got %v", got)
 	}
 }

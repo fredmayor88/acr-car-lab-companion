@@ -178,16 +178,67 @@ func TestEmptyDirCannotOpen(t *testing.T) {
 	}
 }
 
+// blockRename puts a folder where companion-old.log goes, so the rename fails until it is removed.
+func blockRename(t *testing.T, dir string) string {
+	t.Helper()
+	old := filepath.Join(dir, "companion-old.log")
+	if err := os.Mkdir(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return old
+}
+
 func TestRotationWhenRenameFails(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir, fixedClock, nil)
 	defer l.Close()
-	// A folder in the old file's place makes the rename fail.
-	if err := os.Mkdir(filepath.Join(dir, "companion-old.log"), 0o755); err != nil {
+	old := blockRename(t, dir)
+	big := strings.Repeat("x", 1<<20) + "\n" // just over 1 MiB
+	if err := os.WriteFile(l.Path(), []byte(big), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	big := strings.Repeat("x", 1<<20) + "\n"
-	if err := os.WriteFile(l.Path(), []byte(big), 0o644); err != nil {
+	l.Printf("new line")
+	want := big + "2026-12-07 09:05:03 new line\n"
+	if got := readLog(t, l); got != want {
+		t.Fatalf("file holds %d bytes, want %d: nothing lost, the new line appended", len(got), len(want))
+	}
+
+	// The rename works again: the next write rotates.
+	if err := os.Remove(old); err != nil {
+		t.Fatal(err)
+	}
+	l.Printf("later")
+	if got := readLog(t, l); got != "2026-12-07 09:05:03 later\n" {
+		t.Fatalf("new file holds %d bytes, want only the later line", len(got))
+	}
+	b, err := os.ReadFile(old)
+	if err != nil || string(b) != want {
+		t.Fatalf("old file holds %d bytes (%v), want %d", len(b), err, len(want))
+	}
+}
+
+func TestRenameFailsAtExactly2MiB(t *testing.T) {
+	dir := t.TempDir()
+	l := Open(dir, fixedClock, nil)
+	defer l.Close()
+	blockRename(t, dir)
+	full := strings.Repeat("x", 2<<20-1) + "\n" // exactly 2097152 bytes: not larger than 2 MiB
+	if err := os.WriteFile(l.Path(), []byte(full), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l.Printf("one more")
+	if got := readLog(t, l); len(got) != len(full)+len("2026-12-07 09:05:03 one more\n") {
+		t.Fatalf("file holds %d bytes, want the full file plus the new line", len(got))
+	}
+}
+
+func TestRenameFailsOver2MiB(t *testing.T) {
+	dir := t.TempDir()
+	l := Open(dir, fixedClock, nil)
+	defer l.Close()
+	blockRename(t, dir)
+	huge := strings.Repeat("x", 2<<20) + "\n" // 2097153 bytes: larger than 2 MiB
+	if err := os.WriteFile(l.Path(), []byte(huge), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	l.Printf("new line")
