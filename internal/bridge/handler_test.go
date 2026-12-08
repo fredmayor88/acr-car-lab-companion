@@ -519,7 +519,7 @@ func TestTelemetryIndex(t *testing.T) {
 		t.Errorf("Content-Type %q", ct)
 	}
 	m := jsonBody(t, w)
-	for k, want := range map[string]any{"now": 123456.0, "recordBytes": 808.0, "packetBytes": 800.0, "keepSeconds": 900.0, "recording": true} {
+	for k, want := range map[string]any{"now": 123456.0, "recordBytes": 808.0, "packetBytes": 800.0, "keepSeconds": 1200.0, "recording": true} {
 		if m[k] != want {
 			t.Errorf("%s = %v, want %v", k, m[k], want)
 		}

@@ -24,11 +24,11 @@ A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It 
 
 ## What the app reads while the game runs
 
-While the game runs, the program reads the game's live driving data (speed, steering, pedals, tyres and so on). The game updates it about 333 times a second. The program keeps the newest 15 minutes of driving, in memory only: older driving is dropped as new driving comes in. When you close the program, the data is gone. The program writes none of it to disk.
+While the game runs, the program reads the game's live driving data (speed, steering, pedals, tyres and so on). The game updates it about 333 times a second. The program keeps the newest 20 minutes of driving, in memory only: older driving is dropped as new driving comes in. When you close the program, the data is gone. The program writes none of it to disk.
 
 The data does not leave your PC. The program only answers the page https://acr-car-lab.fredmayor.me, on this PC, with the same checks as for the save file. The program does not read what the data means; the page does. The program does not read your player name.
 
-While the game runs, this costs about 1% of one processor core and up to about 245 MB of memory, and for a moment more while the page loads a long drive. When the game is closed, it does nothing.
+While the game runs, this costs about 1% of one processor core and up to about 325 MB of memory, and for a moment more while the page loads a long drive. When the game is closed, it does nothing.
 
 ## Get it and start it
 

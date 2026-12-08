@@ -309,7 +309,7 @@ func (h *handler) telemetryIndex(w http.ResponseWriter) {
 		"now":         now,
 		"recordBytes": telemetry.RecordBytes,
 		"packetBytes": telemetry.PacketBytes,
-		"keepSeconds": 900,
+		"keepSeconds": telemetry.KeepSeconds,
 		"recording":   recording,
 		"stretches":   list,
 	})

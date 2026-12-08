@@ -1,4 +1,4 @@
-// Package telemetry keeps the game's physics packets of the last 15 minutes in memory. It knows
+// Package telemetry keeps the game's physics packets of the last 20 minutes in memory. It knows
 // nothing about what the bytes mean: a packet is kept when its first four bytes (the packet
 // number) change and the bytes after them are not all zero.
 package telemetry
@@ -15,10 +15,11 @@ import (
 )
 
 const (
-	PacketBytes = 800             // the part of the physics page that is kept
-	RecordBytes = 8 + PacketBytes // a record: the time in µs (int64, little-endian), then the packet
-	StaticBytes = 200             // the part of the static page that is kept; the player's name comes after it
-	KeepRecords = 300600          // 15 minutes of packets
+	PacketBytes = 800               // the part of the physics page that is kept
+	RecordBytes = 8 + PacketBytes   // a record: the time in µs (int64, little-endian), then the packet
+	StaticBytes = 200               // the part of the static page that is kept; the player's name comes after it
+	KeepSeconds = 1200              // 20 minutes
+	KeepRecords = KeepSeconds * 334 // 20 minutes of packets at 334 a second
 )
 
 const (
@@ -27,7 +28,7 @@ const (
 	checkEvery   = 2 * time.Second  // how often to ask whether the game runs
 	lookEvery    = time.Millisecond // how often to look at the physics page while it is open
 	gap          = 1_000_000        // µs without a packet that ends a stretch
-	pieceRecords = KeepRecords / 15 // one minute of records: the ring takes memory in pieces of this size
+	pieceRecords = KeepRecords / 20 // one minute of records: the ring takes memory in pieces of this size
 	copyTries    = 3                // copies of a packet whose number changes while it is copied
 )
 
