@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -108,9 +109,14 @@ type keeper struct {
 	minutes int
 }
 
-// saveFailure is the text shown when the setting cannot be saved.
+// saveFailure is the text shown when the setting cannot be saved. It gives only the underlying
+// cause, in plain words: the innermost of the wrapped errors (no paths, no step); the log gets
+// the whole error.
 func saveFailure(err error, minutes int) string {
-	reason := strings.TrimSuffix(err.Error(), ".") // Windows texts end in a full stop already
+	for inner := errors.Unwrap(err); inner != nil; inner = errors.Unwrap(err) {
+		err = inner
+	}
+	reason := strings.TrimSuffix(winReason(err).Error(), ".") // Windows texts end in a full stop already
 	return fmt.Sprintf("Could not save the setting: %s. The program keeps %d minutes of driving until it is closed.", reason, minutes)
 }
 
@@ -168,7 +174,10 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 					minutes = n
 					keepLine.SetTitle(keepwindow.MenuLine(n))
 					if err := settings.Save(keep.dir, settings.Settings{KeepMinutes: n}); err != nil {
-						go showFailure(lg, saveFailure(err, n)) // its box waits for OK; the menu keeps working
+						// The log gets the whole error (which file, which step); the box only the cause.
+						// The box waits for OK; the menu keeps working.
+						lg.Printf("settings: could not save: %v", err)
+						go showFailure(lg, saveFailure(err, n))
 					}
 				case <-site.ClickedCh:
 					open(bridge.SiteOrigin + "/")

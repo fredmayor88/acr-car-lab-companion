@@ -4,6 +4,9 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -118,6 +121,30 @@ func TestSaveFailureText(t *testing.T) {
 	}
 	if got := saveFailure(errors.New("no folder"), 15); !strings.HasPrefix(got, "Could not save the setting: no folder. ") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// The box gives only the underlying cause: no paths, no step.
+func TestSaveFailureTextWrapped(t *testing.T) {
+	denied := strings.TrimSuffix(windows.ERROR_ACCESS_DENIED.Error(), ".")
+	want := "Could not save the setting: " + denied + ". The program keeps 30 minutes of driving until it is closed."
+	link := &os.LinkError{Op: "rename", Old: `C:\X\.settings-1.tmp`, New: `C:\X\settings.json`, Err: windows.ERROR_ACCESS_DENIED}
+	path := &fs.PathError{Op: "open", Path: `C:\X\.settings-1.tmp`, Err: windows.ERROR_ACCESS_DENIED}
+	double := fmt.Errorf("save: %w", fmt.Errorf("write %s: %w", `C:\X\settings.json`, link))
+	for _, err := range []error{link, path, double} {
+		if got := saveFailure(err, 30); got != want {
+			t.Errorf("%v:\ngot  %q\nwant %q", err, got, want)
+		}
+	}
+	// Windows set no error: what winReason gives.
+	got := saveFailure(&os.LinkError{Op: "rename", Old: "a", New: "b", Err: windows.Errno(0)}, 30)
+	if got != "Could not save the setting: unknown error. The program keeps 30 minutes of driving until it is closed." {
+		t.Errorf("Errno(0): got %q", got)
+	}
+	// A wrapped cause that ends in a full stop.
+	got = saveFailure(fmt.Errorf("x: %w", errors.New("the disk is full.")), 25)
+	if got != "Could not save the setting: the disk is full. The program keeps 25 minutes of driving until it is closed." {
+		t.Errorf("full stop: got %q", got)
 	}
 }
 
