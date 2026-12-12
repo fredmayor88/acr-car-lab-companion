@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -106,6 +107,17 @@ func TestExplorerTarget(t *testing.T) {
 	file, params = explorerTarget(p, false)
 	if file != `C:\X\ACR Car Lab Companion` || params != "" {
 		t.Fatalf("no file: got %q, %q", file, params)
+	}
+}
+
+func TestSaveFailureText(t *testing.T) {
+	got := saveFailure(errors.New("the disk is full."), 40) // Windows texts end in a full stop
+	want := "Could not save the setting: the disk is full. The program keeps 40 minutes of driving until it is closed."
+	if got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+	if got := saveFailure(errors.New("no folder"), 15); !strings.HasPrefix(got, "Could not save the setting: no folder. ") {
+		t.Fatalf("got %q", got)
 	}
 }
 

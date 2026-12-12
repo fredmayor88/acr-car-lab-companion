@@ -24,11 +24,11 @@ A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It 
 
 ## What the app reads while the game runs
 
-While the game runs, the program reads the game's live driving data (speed, steering, pedals, tyres and so on) and the stage clock. The game updates it about 333 times a second. The program keeps the newest 20 minutes of driving, in memory only: older driving is dropped as new driving comes in. When you close the program, the data is gone. The program writes none of it to disk.
+While the game runs, the program reads the game's live driving data (speed, steering, pedals, tyres and so on) and the stage clock. The game updates it about 333 times a second. The program keeps the newest 25 minutes of driving, in memory only: older driving is dropped as new driving comes in. Only driving counts: time in the menus, in a pause or with the game closed drops nothing. A drive from an hour ago is still there, as long as you have not driven more than the kept minutes since. You can set 15 to 60 minutes: right-click the icon next to the clock and choose **Driving kept**. When you close the program, the data is gone. The program writes none of it to disk.
 
 The data does not leave your PC. The program only answers the page https://acr-car-lab.fredmayor.me, on this PC, with the same checks as for the save file. The program does not read what the data means; the page does. The program does not read your player name.
 
-While the game runs, this costs about 1% of one processor core and up to about 340 MB of memory, and for a moment more while the page loads a long drive. When the game is closed, it does nothing.
+While the game runs, this costs about 1% of one processor core, and a little more for a moment while the page loads a long drive. When the game is closed, it does nothing.
 
 ## Get it and start it
 
@@ -86,6 +86,7 @@ Click the icon to see:
 
 - **ACR Car Lab Companion** and the version number (not clickable)
 - **Game: running**, **Game: closed** or **Game: unknown** (not clickable)
+- **Driving kept: 25 minutes…**: opens a small window where you set how many minutes of driving the program keeps, from 15 to 60
 - **Open ACR Car Lab**: opens the site in your browser
 - **Open the backups folder**: opens the folder above
 - **Copy recent log lines**: copies the last lines of the log, to paste into a problem report
@@ -94,7 +95,7 @@ Click the icon to see:
 
 ## If something goes wrong
 
-The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. Paths inside your user folder are written as `%LOCALAPPDATA%`, so the log does not carry your Windows user name.
+The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. Paths inside your user folder are written as `%LOCALAPPDATA%`, so the log does not carry your Windows user name. The setting is kept in `%LOCALAPPDATA%\ACR Car Lab Companion\settings.json`.
 
 To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-car-lab-companion/issues. To look at the file yourself, choose **Show the log file in Explorer** in the same menu.
 

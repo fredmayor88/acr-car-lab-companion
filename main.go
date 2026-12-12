@@ -18,6 +18,7 @@ import (
 	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/bridge"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/settings"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
 
@@ -67,12 +68,16 @@ func main() {
 		fail(lg, fmt.Sprintf("%s could not start: ports %d, %d and %d are all in use.",
 			title, bridge.Ports[0], bridge.Ports[1], bridge.Ports[2]), 1)
 	}
-	lg.Printf("started version=%s port=%d dev=%t", version, port, dev)
+	set, err := settings.Load(appDir)
+	if err != nil {
+		lg.Printf("settings: %v; using %d minutes", err, set.KeepMinutes)
+	}
+	lg.Printf("started version=%s port=%d dev=%t keep=%dm", version, port, dev, set.KeepMinutes)
 	lg.Printf("save folder: %s", saveDir)
 	lg.Printf("backups folder: %s", backupDir)
 
 	ctx, stop := context.WithCancel(context.Background())
-	rec := telemetry.New(telemetry.Config{GameRunning: game.Running, Log: lg.Printf})
+	rec := telemetry.New(telemetry.Config{GameRunning: game.Running, Log: lg.Printf, KeepMinutes: set.KeepMinutes})
 	go rec.Run(ctx)
 
 	handler := bridge.NewHandler(bridge.Config{
@@ -89,7 +94,7 @@ func main() {
 
 	playStartSound(lg) // only here: not for --help, a second start or a failure
 
-	runTray(ctx, backupDir, lg, func() {
+	runTray(ctx, backupDir, lg, keeper{rec: rec, dir: appDir, minutes: set.KeepMinutes}, func() {
 		stop()
 		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

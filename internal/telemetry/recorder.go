@@ -1,7 +1,7 @@
-// Package telemetry keeps the game's physics packets of the last 20 minutes in memory, each with
-// the first bytes of the game's graphics page as they were when the packet was kept. It knows
-// nothing about what the bytes mean: a packet is kept when its first four bytes (the packet
-// number) change and the bytes after them are not all zero. The graphics page never makes a
+// Package telemetry keeps the game's physics packets of the last minutes (15 to 60, 25 unless set
+// otherwise) in memory, each with the first bytes of the game's graphics page as they were when
+// the packet was kept. It knows nothing about what the bytes mean: a packet is kept when its
+// first four bytes (the packet number) change and the bytes after them are not all zero. The graphics page never makes a
 // record and is optional: without it the recording goes on and the graphics bytes are zero.
 package telemetry
 
@@ -23,8 +23,10 @@ const (
 	// The part of the graphics page that is kept with each record: its first 42 bytes. In memory,
 	// a record is followed by them (slotBytes in all); Records hands them out when asked.
 	GraphicsBytes = 42
-	KeepSeconds   = 1200              // 20 minutes
-	KeepRecords   = KeepSeconds * 334 // 20 minutes of packets at 334 a second
+	// The length of driving the ring keeps, in whole minutes.
+	MinKeepMinutes     = 15
+	MaxKeepMinutes     = 60
+	DefaultKeepMinutes = 25
 )
 
 const (
@@ -35,7 +37,8 @@ const (
 	checkEvery   = 2 * time.Second             // how often to ask whether the game runs
 	lookEvery    = time.Millisecond            // how often to look at the physics page while it is open
 	gap          = 1_000_000                   // µs without a packet that ends a stretch
-	pieceRecords = KeepRecords / 20            // one minute of records: the ring takes memory in pieces of this size
+	perSecond    = 334                         // records a second: the game writes about 333 packets a second
+	pieceRecords = 60 * perSecond              // one minute of records: the ring takes memory in pieces of this size
 	copyTries    = 3                           // copies of a packet whose number changes while it is copied
 )
 
@@ -45,8 +48,10 @@ type Config struct {
 	Log         func(format string, args ...any)
 	// Mapping names; "" = `Local\acpmf_physics`, `Local\acpmf_static`, `Local\acpmf_graphics`.
 	Physics, Static, Graphics string
-	Keep                      int              // records in the ring; 0 = KeepRecords
-	Now                       func() time.Time // wall clock for StartedAt; nil = time.Now
+	// The length to keep, in minutes; 0 = DefaultKeepMinutes, held to MinKeepMinutes..MaxKeepMinutes.
+	KeepMinutes int
+	Keep        int              // the length in records, for tests; wins over KeepMinutes when set
+	Now         func() time.Time // wall clock for StartedAt; nil = time.Now
 }
 
 // Stretch is a run of records without a gap.
@@ -66,12 +71,19 @@ type stretch struct {
 	named bool // Static is not all zero: it is final
 }
 
-// Recorder keeps the game's physics packets in a ring in memory. Index and Records are safe to
-// call from any goroutine while Run runs.
+// Recorder keeps the game's physics packets in a ring in memory. Index, Records, KeepSeconds and
+// SetKeepMinutes are safe to call from any goroutine while Run runs.
+//
+// The ring is a queue of pieces of piece records each. Record n is in piece n / piece, counted
+// from the piece of the oldest kept record (firstPiece), at slot n % piece. A piece is made when
+// the first record reaches it and released when its last record is dropped, so the ring takes
+// memory only as it fills, holds at most one piece more than its length needs, and a change of
+// length only moves the limit and, when shorter, drops records from the front: nothing kept is
+// copied.
 type Recorder struct {
 	cfg   Config
 	start time.Time // the recorder's clock counts µs from here, on the monotonic clock
-	piece int       // records per piece of ring memory
+	piece int       // records per piece of ring memory; never changes after New (tests set it before the first record)
 
 	// Used by Run's goroutine only.
 	phys, static *view
@@ -92,13 +104,17 @@ type Recorder struct {
 	open  atomic.Bool   // the pages are open
 	looks atomic.Uint64 // looks at the physics page Run has finished; only tests read it
 
+	mu sync.Mutex
 	// Guarded by mu. Written by Run's goroutine only, which reads them without the lock.
-	mu        sync.Mutex
-	pieces    [][]byte // the ring, in pieces; a piece is made when the ring first reaches it
-	total     int64    // records ever kept; record n is at n % Keep
-	lastID    uint32   // packet number of the last kept record
-	lastTime  int64    // time of the last kept record
-	stretches []stretch
+	total    int64  // records ever kept: the next record is record total
+	lastID   uint32 // packet number of the last kept record
+	lastTime int64  // time of the last kept record
+	// Guarded by mu, also for Run's goroutine: a change of length writes them too.
+	length     int      // records kept at most
+	oldest     int64    // number of the oldest kept record; total - oldest records are kept
+	firstPiece int64    // piece number of pieces[0]
+	pieces     [][]byte // the ring: the pieces from the oldest kept record's to the newest's
+	stretches  []stretch
 }
 
 // New makes a Recorder. Its clock starts now.
@@ -112,8 +128,13 @@ func New(cfg Config) *Recorder {
 	if cfg.Graphics == "" {
 		cfg.Graphics = graphicsName
 	}
-	if cfg.Keep <= 0 {
-		cfg.Keep = KeepRecords
+	keep := cfg.Keep
+	if keep <= 0 {
+		m := cfg.KeepMinutes
+		if m == 0 {
+			m = DefaultKeepMinutes
+		}
+		keep = minuteRecords(m)
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -121,13 +142,43 @@ func New(cfg Config) *Recorder {
 	if cfg.Log == nil {
 		cfg.Log = func(string, ...any) {}
 	}
-	piece := min(pieceRecords, cfg.Keep)
 	return &Recorder{
 		cfg:    cfg,
 		start:  time.Now(),
-		piece:  piece,
-		pieces: make([][]byte, (cfg.Keep+piece-1)/piece),
+		piece:  min(pieceRecords, keep),
+		length: keep,
 		nextID: 1,
+	}
+}
+
+// minuteRecords is the length in records of m minutes, m held to MinKeepMinutes..MaxKeepMinutes.
+func minuteRecords(m int) int {
+	return min(max(m, MinKeepMinutes), MaxKeepMinutes) * pieceRecords
+}
+
+// KeepSeconds is the length the ring keeps, in seconds: 60 * minutes (for a ring made with
+// Config.Keep in records, Keep / 334 rounded down).
+func (r *Recorder) KeepSeconds() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.length / perSecond
+}
+
+// SetKeepMinutes sets the length to m minutes, held to MinKeepMinutes..MaxKeepMinutes. It applies
+// at once: a longer length drops nothing and keeps more from now on; a shorter one drops the
+// oldest records beyond it now and releases the memory they held.
+func (r *Recorder) SetKeepMinutes(m int) { r.setKeep(minuteRecords(m)) }
+
+// setKeep sets the length to n records (n >= 1). Under the lock it only moves the limit and drops
+// from the front: its time grows with the number of stretches and pieces dropped, not with the
+// records kept.
+func (r *Recorder) setKeep(n int) {
+	n = max(n, 1)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.length = n
+	if over := r.total - r.oldest - int64(n); over > 0 {
+		r.drop(over)
 	}
 }
 
@@ -372,16 +423,17 @@ func (r *Recorder) keep(now int64, id uint32) {
 
 // nameStretch gives the last stretch the static page's copy if it has none yet and the game has
 // written the page by now. Index hands out Static without copying it, so the slice is replaced
-// by a new one under mu, never changed in place.
+// by a new one under mu, never changed in place. The stretches are read under mu too: a change
+// of length may drop some meanwhile (never the last).
 func (r *Recorder) nameStretch() {
-	s := &r.stretches[len(r.stretches)-1] // Run's goroutine is the only writer: no lock to read
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s := &r.stretches[len(r.stretches)-1]
 	if s.named || allZero(r.static.data[:StaticBytes]) {
 		return
 	}
 	static := make([]byte, StaticBytes)
 	copy(static, r.static.data[:StaticBytes])
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	s.Static, s.named = static, true
 }
 
@@ -396,16 +448,14 @@ func (r *Recorder) stopped() {
 func (r *Recorder) put(now int64, pkt []byte, fresh *stretch) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.total >= int64(r.cfg.Keep) {
-		r.dropOldest()
+	if r.total-r.oldest >= int64(r.length) {
+		r.drop(1)
 	}
 
-	i := int(r.total % int64(r.cfg.Keep))
-	p := i / r.piece
-	if r.pieces[p] == nil {
-		r.pieces[p] = make([]byte, min(r.piece, r.cfg.Keep-p*r.piece)*slotBytes)
+	if p := int(r.total/int64(r.piece) - r.firstPiece); p == len(r.pieces) {
+		r.pieces = append(r.pieces, make([]byte, r.piece*slotBytes))
 	}
-	rec := r.pieces[p][i%r.piece*slotBytes:][:slotBytes]
+	rec := r.record(r.total)
 	binary.LittleEndian.PutUint64(rec, uint64(now))
 	copy(rec[8:RecordBytes], pkt)
 	copy(rec[RecordBytes:], r.gfxCopy[:])
@@ -430,24 +480,42 @@ func (r *Recorder) put(now int64, pkt []byte, fresh *stretch) {
 	r.lastTime = now
 }
 
-// dropOldest takes the oldest record out of the first stretch. A stretch left without records
-// is dropped, except the last: the next record may continue it.
-func (r *Recorder) dropOldest() {
-	s := &r.stretches[0]
-	s.first++
-	s.Records--
-	if s.Records > 0 {
-		s.FirstTime = r.timeAt(s.first)
-	} else if len(r.stretches) > 1 {
+// drop takes the d oldest records out of the ring (d <= the records kept), from the front of the
+// stretches: the first stretch is cut, its first record and first time follow; a stretch left
+// without records is dropped, except the last: the next record may continue it. The pieces that
+// hold no kept record any more are released. Called with mu held.
+func (r *Recorder) drop(d int64) {
+	r.oldest += d
+	for d > 0 && len(r.stretches) > 0 {
+		s := &r.stretches[0]
+		n := int64(s.Records)
+		if n > d {
+			s.first += d
+			s.Records -= int(d)
+			s.FirstTime = r.timeAt(s.first)
+			break
+		}
+		d -= n
+		s.first += n
+		s.Records = 0
+		if len(r.stretches) == 1 {
+			break
+		}
+		r.stretches[0] = stretch{} // let go of its Static
 		r.stretches = r.stretches[1:]
+	}
+	for len(r.pieces) > 0 && (r.firstPiece+1)*int64(r.piece) <= r.oldest {
+		r.pieces[0] = nil // the memory goes back to the garbage collector
+		r.pieces = r.pieces[1:]
+		r.firstPiece++
 	}
 }
 
 // record is the slot of record n of the ring (the record, then its graphics bytes); it must
-// still be in the ring.
+// still be in the ring, or be the next record with its piece made.
 func (r *Recorder) record(n int64) []byte {
-	i := int(n % int64(r.cfg.Keep))
-	return r.pieces[i/r.piece][i%r.piece*slotBytes:][:slotBytes]
+	p := n/int64(r.piece) - r.firstPiece
+	return r.pieces[p][int(n%int64(r.piece))*slotBytes:][:slotBytes]
 }
 
 func (r *Recorder) timeAt(n int64) int64 {

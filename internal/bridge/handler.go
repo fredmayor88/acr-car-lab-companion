@@ -43,6 +43,7 @@ type Config struct {
 // TelemetrySource is what the telemetry paths need from the recorder.
 type TelemetrySource interface {
 	Index() (now int64, recording bool, stretches []telemetry.Stretch)
+	KeepSeconds() int // the length of driving kept now, in seconds
 	Records(dst []byte, id int, from, to int64, every int, graphics bool) ([]byte, bool)
 }
 
@@ -310,7 +311,7 @@ func (h *handler) telemetryIndex(w http.ResponseWriter) {
 		"recordBytes":   telemetry.RecordBytes,
 		"packetBytes":   telemetry.PacketBytes,
 		"graphicsBytes": telemetry.GraphicsBytes,
-		"keepSeconds":   telemetry.KeepSeconds,
+		"keepSeconds":   h.cfg.Telemetry.KeepSeconds(),
 		"recording":     recording,
 		"stretches":     list,
 	})

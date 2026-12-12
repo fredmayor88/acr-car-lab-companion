@@ -1,0 +1,92 @@
+// Package settings reads and writes the program's settings file, settings.json in the program's
+// own folder. It makes no Windows calls.
+package settings
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+
+	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
+)
+
+// FileName is the name of the settings file in the program's folder.
+const FileName = "settings.json"
+
+// Settings is what the file holds.
+type Settings struct {
+	KeepMinutes int `json:"keepMinutes"` // minutes of driving kept, 15 to 60
+}
+
+// Defaults are the settings when the file does not exist or cannot be used.
+func Defaults() Settings {
+	return Settings{KeepMinutes: telemetry.DefaultKeepMinutes}
+}
+
+// Load reads the settings from dir. Without a file it returns the defaults and no error. A file
+// that cannot be read or parsed, or a keepMinutes that is not a whole number from 15 to 60, gives
+// the defaults and an error that says why. Keys other than keepMinutes are ignored.
+func Load(dir string) (Settings, error) {
+	if dir == "" {
+		return Defaults(), errors.New("the program's folder is not known")
+	}
+	b, err := os.ReadFile(filepath.Join(dir, FileName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return Defaults(), nil
+	}
+	if err != nil {
+		return Defaults(), fmt.Errorf("could not read %s: %w", FileName, err)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(b, &keys); err != nil {
+		return Defaults(), fmt.Errorf("%s is not a JSON object: %v", FileName, err)
+	}
+	raw, ok := keys["keepMinutes"]
+	if !ok {
+		return Defaults(), fmt.Errorf("%s has no keepMinutes", FileName)
+	}
+	var m *float64
+	if err := json.Unmarshal(raw, &m); err != nil || m == nil || *m != math.Trunc(*m) {
+		return Defaults(), fmt.Errorf("%s: keepMinutes is %s, not a whole number", FileName, raw)
+	}
+	if *m < telemetry.MinKeepMinutes || *m > telemetry.MaxKeepMinutes {
+		return Defaults(), fmt.Errorf("%s: keepMinutes is %s, not %d to %d", FileName, raw,
+			telemetry.MinKeepMinutes, telemetry.MaxKeepMinutes)
+	}
+	return Settings{KeepMinutes: int(*m)}, nil
+}
+
+// Save writes s to dir, making the folder if needed: to a temporary file beside the old one,
+// then renamed over it.
+func Save(dir string, s Settings) error {
+	if dir == "" {
+		return errors.New("the program's folder is not known")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	tmp, err := os.CreateTemp(dir, ".settings-*.tmp")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(b)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), filepath.Join(dir, FileName))
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+	}
+	return err
+}

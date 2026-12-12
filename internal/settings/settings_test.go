@@ -1,0 +1,183 @@
+package settings
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func write(t *testing.T, dir, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDefaults(t *testing.T) {
+	if FileName != "settings.json" {
+		t.Fatalf("FileName = %q", FileName)
+	}
+	if d := Defaults(); d.KeepMinutes != 25 {
+		t.Fatalf("Defaults() = %+v", d)
+	}
+}
+
+func TestLoadNoFile(t *testing.T) {
+	s, err := Load(t.TempDir())
+	if err != nil || s != Defaults() {
+		t.Fatalf("no file: %+v, %v; want the defaults, no error", s, err)
+	}
+	s, err = Load(filepath.Join(t.TempDir(), "not-made-yet"))
+	if err != nil || s != Defaults() {
+		t.Fatalf("no folder: %+v, %v; want the defaults, no error", s, err)
+	}
+}
+
+func TestLoadGoodFile(t *testing.T) {
+	for content, want := range map[string]int{
+		"{\n  \"keepMinutes\": 40\n}\n":          40,
+		`{"keepMinutes": 15}`:                    15,
+		`{"keepMinutes": 60}`:                    60,
+		`{"keepMinutes": 30.0}`:                  30,
+		`{"other": [1, 2], "keepMinutes": 25}`:   25, // unknown keys are ignored
+		`{"keepMinutes": 50, "keepMinutes": 20}`: 20,
+	} {
+		dir := t.TempDir()
+		write(t, dir, content)
+		s, err := Load(dir)
+		if err != nil || s.KeepMinutes != want {
+			t.Errorf("%q: %+v, %v; want %d", content, s, err, want)
+		}
+	}
+}
+
+func TestLoadBadFile(t *testing.T) {
+	cases := map[string]string{ // content: a word the error must hold
+		"not json":                  "settings.json",
+		"":                          "settings.json",
+		`[25]`:                      "settings.json",
+		`{"keepMinutes": "25"}`:     "whole number",
+		`{"keepMinutes": 14}`:       "15 to 60",
+		`{"keepMinutes": 61}`:       "15 to 60",
+		`{"keepMinutes": 25.5}`:     "whole number",
+		`{"keepMinutes": null}`:     "whole number",
+		`{"keepMinutes": true}`:     "whole number",
+		`{}`:                        "keepMinutes",
+		`{"keep": 30}`:              "keepMinutes",
+		`{"keepMinutes": 30} extra`: "settings.json",
+	}
+	for content, word := range cases {
+		dir := t.TempDir()
+		write(t, dir, content)
+		s, err := Load(dir)
+		if s != Defaults() {
+			t.Errorf("%q: %+v, want the defaults", content, s)
+		}
+		if err == nil || !strings.Contains(err.Error(), word) {
+			t.Errorf("%q: error %v, want one that says %q", content, err, word)
+		}
+	}
+}
+
+func TestLoadUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, FileName), 0o755); err != nil { // a folder where the file goes
+		t.Fatal(err)
+	}
+	s, err := Load(dir)
+	if s != Defaults() || err == nil {
+		t.Fatalf("%+v, %v; want the defaults and an error", s, err)
+	}
+}
+
+func TestNoFolder(t *testing.T) {
+	if s, err := Load(""); s != Defaults() || err == nil {
+		t.Fatalf("Load(\"\"): %+v, %v; want the defaults and an error", s, err)
+	}
+	if err := Save("", Settings{KeepMinutes: 30}); err == nil {
+		t.Fatal("Save(\"\"): no error")
+	}
+}
+
+func TestSaveThenLoad(t *testing.T) {
+	dir := t.TempDir()
+	for _, m := range []int{40, 15, 60, 25} {
+		if err := Save(dir, Settings{KeepMinutes: m}); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, FileName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "{\n  \"keepMinutes\": " + map[int]string{40: "40", 15: "15", 60: "60", 25: "25"}[m] + "\n}\n"
+		if string(b) != want {
+			t.Fatalf("file %q, want %q", b, want)
+		}
+		s, err := Load(dir)
+		if err != nil || s.KeepMinutes != m {
+			t.Fatalf("Load after Save(%d): %+v, %v", m, s, err)
+		}
+	}
+}
+
+func TestSaveDropsUnknownKeys(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, `{"keepMinutes": 30, "other": 1}`)
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, FileName))
+	if string(b) != "{\n  \"keepMinutes\": 30\n}\n" {
+		t.Fatalf("file %q", b)
+	}
+}
+
+func TestSaveLeavesNoTemporaryFile(t *testing.T) {
+	dir := t.TempDir()
+	for range 3 {
+		if err := Save(dir, Settings{KeepMinutes: 35}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != FileName {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("the folder holds %q, want only %s", names, FileName)
+	}
+}
+
+func TestSaveMakesTheFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a", "b")
+	if err := Save(dir, Settings{KeepMinutes: 45}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Load(dir); err != nil || s.KeepMinutes != 45 {
+		t.Fatalf("%+v, %v", s, err)
+	}
+}
+
+func TestSaveFailureLeavesNoTemporaryFile(t *testing.T) {
+	dir := t.TempDir()
+	// A folder with files in it where the file goes: the rename over it fails.
+	if err := os.MkdirAll(filepath.Join(dir, FileName, "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(dir, Settings{KeepMinutes: 30}); err == nil {
+		t.Fatal("no error")
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("%d entries in the folder, want only the one that was there", len(entries))
+	}
+}

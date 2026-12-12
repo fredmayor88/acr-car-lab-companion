@@ -463,6 +463,7 @@ type fakeTelemetry struct {
 	now        int64
 	recording  bool
 	stretches  []telemetry.Stretch
+	keep       int    // what KeepSeconds answers
 	data       []byte // what Records appends for stretch 7
 	gotID      int
 	gotFrom    int64
@@ -475,6 +476,8 @@ type fakeTelemetry struct {
 func (f *fakeTelemetry) Index() (int64, bool, []telemetry.Stretch) {
 	return f.now, f.recording, f.stretches
 }
+
+func (f *fakeTelemetry) KeepSeconds() int { return f.keep }
 
 func (f *fakeTelemetry) Records(dst []byte, id int, from, to int64, every int, graphics bool) ([]byte, bool) {
 	f.recordsHit++
@@ -508,7 +511,7 @@ func newTelemetryRig(t *testing.T, f *fakeTelemetry) *rig {
 
 func TestTelemetryIndex(t *testing.T) {
 	static := bytes.Repeat([]byte{0xAB}, telemetry.StaticBytes)
-	f := &fakeTelemetry{now: 123456, recording: true, stretches: []telemetry.Stretch{{
+	f := &fakeTelemetry{now: 123456, recording: true, keep: 1500, stretches: []telemetry.Stretch{{
 		ID: 3, FirstTime: 1000, LastTime: 5000, Records: 42,
 		StartedAt: time.Date(2026, 12, 7, 13, 5, 9, 0, time.UTC), Static: static,
 	}}}
@@ -521,7 +524,7 @@ func TestTelemetryIndex(t *testing.T) {
 		t.Errorf("Content-Type %q", ct)
 	}
 	m := jsonBody(t, w)
-	for k, want := range map[string]any{"now": 123456.0, "recordBytes": 808.0, "packetBytes": 800.0, "graphicsBytes": 42.0, "keepSeconds": 1200.0, "recording": true} {
+	for k, want := range map[string]any{"now": 123456.0, "recordBytes": 808.0, "packetBytes": 800.0, "graphicsBytes": 42.0, "keepSeconds": 1500.0, "recording": true} {
 		if m[k] != want {
 			t.Errorf("%s = %v, want %v", k, m[k], want)
 		}
@@ -535,6 +538,22 @@ func TestTelemetryIndex(t *testing.T) {
 		"startedAt": "2026-12-07T13:05:09Z", "static": base64.StdEncoding.EncodeToString(static)}
 	if !reflect.DeepEqual(s, want) {
 		t.Errorf("stretch = %v, want %v", s, want)
+	}
+}
+
+// keepSeconds is the recorder's current length, asked at each answer.
+func TestTelemetryIndexKeepSecondsFollowsTheSource(t *testing.T) {
+	f := &fakeTelemetry{keep: 900}
+	g := newTelemetryRig(t, f)
+	for _, keep := range []int{900, 3600, 2400} {
+		f.keep = keep
+		w := g.do("GET", "/v1/telemetry", nil, "")
+		if w.Code != 200 {
+			t.Fatalf("status %d", w.Code)
+		}
+		if got := jsonBody(t, w)["keepSeconds"]; got != float64(keep) {
+			t.Errorf("keepSeconds = %v, want %d", got, keep)
+		}
 	}
 }
 

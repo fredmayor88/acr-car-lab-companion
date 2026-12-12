@@ -376,8 +376,8 @@ func TestRingTakesMemoryAsItFills(t *testing.T) {
 	pkt := make([]byte, PacketBytes)
 	pkt[0] = 1
 	r := New(Config{Keep: 2*pieceRecords + 5})
-	if len(r.pieces) != 3 {
-		t.Fatalf("%d pieces, want 3", len(r.pieces))
+	if len(r.pieces) != 0 {
+		t.Fatalf("%d pieces before the first record, want 0", len(r.pieces))
 	}
 	sizes := func() []int {
 		var n []int
@@ -387,14 +387,25 @@ func TestRingTakesMemoryAsItFills(t *testing.T) {
 		return n
 	}
 	r.put(1, pkt, &stretch{Stretch: Stretch{ID: 1}})
-	if got := sizes(); got[0] != pieceRecords || got[1] != 0 || got[2] != 0 {
+	if got := sizes(); len(got) != 1 || got[0] != pieceRecords {
 		t.Fatalf("after 1 record: piece sizes %v", got)
 	}
 	for i := 1; i < 2*pieceRecords+1; i++ {
 		r.put(int64(i+1), pkt, nil)
 	}
-	if got := sizes(); got[1] != pieceRecords || got[2] != 5 {
+	if got := sizes(); len(got) != 3 || got[1] != pieceRecords || got[2] != pieceRecords {
 		t.Fatalf("after %d records: piece sizes %v", 2*pieceRecords+1, got)
+	}
+	// Full: the oldest piece goes when its last record is dropped; never more than one piece
+	// beyond what the length needs.
+	for i := 2*pieceRecords + 1; i < 4*pieceRecords; i++ {
+		r.put(int64(i+1), pkt, nil)
+		if len(r.pieces) > 4 {
+			t.Fatalf("after %d records: %d pieces", i+1, len(r.pieces))
+		}
+	}
+	if len(r.pieces) != 3 {
+		t.Fatalf("after %d records: %d pieces, want 3", 4*pieceRecords, len(r.pieces))
 	}
 
 	small := New(Config{Keep: 200})

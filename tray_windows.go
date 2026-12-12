@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,13 +13,14 @@ import (
 	"fyne.io/systray"
 	"golang.org/x/sys/windows"
 
+	"github.com/fredmayor88/acr-car-lab-companion/internal/appicon"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/bridge"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/keepwindow"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/settings"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
-
-//go:embed icon.ico
-var iconData []byte
 
 func messageBox(text string, failure bool) {
 	t, _ := windows.UTF16PtrFromString(text)
@@ -100,21 +100,42 @@ func gameLine(running bool, err error) string {
 	return "Game: closed"
 }
 
+// keeper is what the "Driving kept" line needs: the recorder, the folder of the settings file
+// and the length at start.
+type keeper struct {
+	rec     *telemetry.Recorder
+	dir     string
+	minutes int
+}
+
+// saveFailure is the text shown when the setting cannot be saved.
+func saveFailure(err error, minutes int) string {
+	reason := strings.TrimSuffix(err.Error(), ".") // Windows texts end in a full stop already
+	return fmt.Sprintf("Could not save the setting: %s. The program keeps %d minutes of driving until it is closed.", reason, minutes)
+}
+
 // runTray shows the icon and blocks until Quit. onQuit runs once, before the icon goes.
-func runTray(ctx context.Context, backupDir string, lg *applog.Log, onQuit func()) {
+func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper, onQuit func()) {
 	systray.Run(func() {
-		systray.SetIcon(iconData)
+		systray.SetIcon(appicon.ICO)
 		systray.SetTooltip(title)
 
 		header := systray.AddMenuItem(title+" "+version, "")
 		header.Disable()
 		status := systray.AddMenuItem(gameLine(game.Running()), "")
 		status.Disable()
+		keepLine := systray.AddMenuItem(keepwindow.MenuLine(keep.minutes), "")
 		site := systray.AddMenuItem("Open ACR Car Lab", "")
 		backups := systray.AddMenuItem("Open the backups folder", "")
 		copyLines := systray.AddMenuItem("Copy recent log lines", "")
 		showFile := systray.AddMenuItem("Show the log file in Explorer", "")
 		quit := systray.AddMenuItem("Quit", "")
+
+		// The window's goroutine hands an accepted value to the loop below, which alone changes
+		// the length, the menu line and the file.
+		window := &keepwindow.Window{Title: title, Icon: appicon.ICO}
+		kept := make(chan int)
+		minutes := keep.minutes
 
 		go func() {
 			tick := time.NewTicker(2 * time.Second)
@@ -125,6 +146,30 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, onQuit func(
 					return
 				case <-tick.C:
 					status.SetTitle(gameLine(game.Running()))
+				case <-keepLine.ClickedCh:
+					window.Show(minutes, func(value int, ok bool, err error) {
+						if err != nil {
+							lg.Printf("keep window: could not show it: %v", err)
+							return
+						}
+						if ok {
+							select {
+							case kept <- value:
+							case <-ctx.Done():
+							}
+						}
+					})
+				case n := <-kept:
+					if n == minutes {
+						break
+					}
+					lg.Printf("keep minutes: %d -> %d", minutes, n)
+					keep.rec.SetKeepMinutes(n)
+					minutes = n
+					keepLine.SetTitle(keepwindow.MenuLine(n))
+					if err := settings.Save(keep.dir, settings.Settings{KeepMinutes: n}); err != nil {
+						go showFailure(lg, saveFailure(err, n)) // its box waits for OK; the menu keeps working
+					}
 				case <-site.ClickedCh:
 					open(bridge.SiteOrigin + "/")
 				case <-backups.ClickedCh:
@@ -136,6 +181,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, onQuit func(
 					go showLog(lg)
 				case <-quit.ClickedCh:
 					lg.Printf("quit")
+					window.Close()
 					onQuit()
 					systray.Quit()
 					return
