@@ -51,7 +51,16 @@ type rig struct {
 // waits until the recorder has opened the pages.
 func start(t *testing.T, keep int, running bool) *rig {
 	t.Helper()
+	return startWith(t, keep, running, true)
+}
+
+// startWith is start, with or without the stand-in's graphics mapping.
+func startWith(t *testing.T, keep int, running, graphics bool) *rig {
+	t.Helper()
 	g := newFakeGame(t)
+	if !graphics {
+		g.closeGraphics()
+	}
 	x := &rig{g: g, running: new(atomic.Bool), asked: new(atomic.Int64), log: new(logLines)}
 	x.running.Store(running)
 	x.r = New(Config{
@@ -60,10 +69,11 @@ func start(t *testing.T, keep int, running bool) *rig {
 			x.asked.Add(1)
 			return answer, nil
 		},
-		Log:     x.log.printf,
-		Physics: g.physics,
-		Static:  g.static,
-		Keep:    keep,
+		Log:      x.log.printf,
+		Physics:  g.physics,
+		Static:   g.static,
+		Graphics: g.graphics,
+		Keep:     keep,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -181,7 +191,7 @@ func split(t *testing.T, b []byte) []rec {
 // all is every record of stretch id.
 func (x *rig) all(t *testing.T, id int) []rec {
 	t.Helper()
-	b, ok := x.r.Records(nil, id, math.MinInt64, math.MaxInt64, 1)
+	b, ok := x.r.Records(nil, id, math.MinInt64, math.MaxInt64, 1, false)
 	if !ok {
 		t.Fatalf("stretch %d unknown", id)
 	}
@@ -206,7 +216,7 @@ func TestKeepsEveryPacket(t *testing.T) {
 	if ss[0].Records != 1000 {
 		t.Fatalf("Records = %d, want 1000", ss[0].Records)
 	}
-	b, ok := x.r.Records(nil, ss[0].ID, math.MinInt64, math.MaxInt64, 1)
+	b, ok := x.r.Records(nil, ss[0].ID, math.MinInt64, math.MaxInt64, 1, false)
 	if !ok || len(b) != 1000*RecordBytes {
 		t.Fatalf("Records gave %d bytes, ok %v; want %d", len(b), ok, 1000*RecordBytes)
 	}
@@ -307,7 +317,7 @@ func TestEmptyPacketsAreNotKeptAndCutTheStretch(t *testing.T) {
 		t.Fatalf("records %d and %d, want 100 and 100", ss[0].Records, ss[1].Records)
 	}
 	for _, s := range ss {
-		b, _ := x.r.Records(nil, s.ID, math.MinInt64, math.MaxInt64, 1)
+		b, _ := x.r.Records(nil, s.ID, math.MinInt64, math.MaxInt64, 1, false)
 		for i := 0; i < len(b); i += RecordBytes {
 			if bytes.Count(b[i+8+4:i+RecordBytes], []byte{0}) == PacketBytes-4 {
 				t.Fatalf("stretch %d keeps an empty packet, id %d", s.ID, binary.LittleEndian.Uint32(b[i+8:]))
@@ -372,7 +382,7 @@ func TestRingTakesMemoryAsItFills(t *testing.T) {
 	sizes := func() []int {
 		var n []int
 		for _, p := range r.pieces {
-			n = append(n, len(p)/RecordBytes)
+			n = append(n, len(p)/slotBytes)
 		}
 		return n
 	}
@@ -389,7 +399,7 @@ func TestRingTakesMemoryAsItFills(t *testing.T) {
 
 	small := New(Config{Keep: 200})
 	small.put(1, pkt, &stretch{Stretch: Stretch{ID: 1}})
-	if len(small.pieces) != 1 || len(small.pieces[0]) != 200*RecordBytes {
+	if len(small.pieces) != 1 || len(small.pieces[0]) != 200*slotBytes {
 		t.Fatalf("Keep 200: %d pieces, first %d bytes", len(small.pieces), len(small.pieces[0]))
 	}
 }
@@ -462,7 +472,7 @@ func TestIdleWhenGameNotRunning(t *testing.T) {
 	x.running.Store(false)
 	waitFor(t, 30*time.Second, "the recorder lets go", func() bool { return !x.r.holding() })
 	x.g.close()
-	for _, name := range []string{x.g.physics, x.g.static} {
+	for _, name := range []string{x.g.physics, x.g.static, x.g.graphics} {
 		if v, err := openView(name, 4); err == nil {
 			v.close()
 			t.Fatalf("%s is still open", name)
@@ -515,17 +525,17 @@ func TestRecordsRangeAndEvery(t *testing.T) {
 	s := stretches(t, x.r, 1)[0]
 	rs := x.all(t, s.ID)
 
-	b, ok := x.r.Records(nil, s.ID, rs[100].time, rs[199].time, 1)
+	b, ok := x.r.Records(nil, s.ID, rs[100].time, rs[199].time, 1, false)
 	part := split(t, b)
 	if !ok || len(part) != 100 || part[0].id != 101 || part[99].id != 200 {
 		t.Fatalf("from/to: ok %v, %d records", ok, len(part))
 	}
-	b, _ = x.r.Records(nil, s.ID, rs[100].time+1, rs[199].time-1, 1)
+	b, _ = x.r.Records(nil, s.ID, rs[100].time+1, rs[199].time-1, 1, false)
 	if got := split(t, b); len(got) != 98 || got[0].id != 102 {
 		t.Fatalf("inside from/to: %d records", len(got))
 	}
 
-	b, _ = x.r.Records(nil, s.ID, math.MinInt64, math.MaxInt64, 10)
+	b, _ = x.r.Records(nil, s.ID, math.MinInt64, math.MaxInt64, 10, false)
 	tenth := split(t, b)
 	if len(tenth) != 100 {
 		t.Fatalf("every 10: %d records, want 100", len(tenth))
@@ -537,14 +547,14 @@ func TestRecordsRangeAndEvery(t *testing.T) {
 	}
 
 	prefix := []byte("abc")
-	b, _ = x.r.Records(prefix, s.ID, rs[0].time, rs[0].time, 1)
+	b, _ = x.r.Records(prefix, s.ID, rs[0].time, rs[0].time, 1, false)
 	if len(b) != 3+RecordBytes || string(b[:3]) != "abc" {
 		t.Fatalf("appended to dst: %d bytes", len(b))
 	}
-	if b, ok := x.r.Records(nil, s.ID, rs[999].time+1, math.MaxInt64, 1); !ok || len(b) != 0 {
+	if b, ok := x.r.Records(nil, s.ID, rs[999].time+1, math.MaxInt64, 1, false); !ok || len(b) != 0 {
 		t.Fatalf("empty range: ok %v, %d bytes", ok, len(b))
 	}
-	if _, ok := x.r.Records(nil, s.ID+1, math.MinInt64, math.MaxInt64, 1); ok {
+	if _, ok := x.r.Records(nil, s.ID+1, math.MinInt64, math.MaxInt64, 1, false); ok {
 		t.Fatal("unknown stretch: ok")
 	}
 }
@@ -579,7 +589,7 @@ func TestRecordsWhileWriting(t *testing.T) {
 			for range 25 {
 				_, _, ss := x.r.Index()
 				s := ss[len(ss)-1]
-				b, ok := x.r.Records(nil, s.ID, math.MinInt64, math.MaxInt64, 1)
+				b, ok := x.r.Records(nil, s.ID, math.MinInt64, math.MaxInt64, 1, false)
 				if !ok || len(b) == 0 || len(b)%RecordBytes != 0 {
 					t.Errorf("ok %v, %d bytes", ok, len(b))
 					return
@@ -599,4 +609,183 @@ func TestRecordsWhileWriting(t *testing.T) {
 		}()
 	}
 	readers.Wait()
+}
+
+// gfxPage is what writeGraphics(id, fill) leaves in the first 42 bytes of the graphics page.
+func gfxPage(id uint32, fill byte) []byte {
+	b := bytes.Repeat([]byte{fill}, GraphicsBytes)
+	binary.LittleEndian.PutUint32(b, id)
+	return b
+}
+
+// slots splits an answer of Records(..., true) into its records and their graphics bytes.
+func slots(t *testing.T, b []byte) (recs, gfx [][]byte) {
+	t.Helper()
+	if len(b)%(RecordBytes+GraphicsBytes) != 0 {
+		t.Fatalf("%d bytes is not whole records with graphics", len(b))
+	}
+	for ; len(b) > 0; b = b[RecordBytes+GraphicsBytes:] {
+		recs = append(recs, b[:RecordBytes])
+		gfx = append(gfx, b[RecordBytes:RecordBytes+GraphicsBytes])
+	}
+	return recs, gfx
+}
+
+func TestSizes(t *testing.T) {
+	if GraphicsBytes != 42 || RecordBytes != 808 || slotBytes != 850 {
+		t.Fatalf("GraphicsBytes %d, RecordBytes %d, slotBytes %d; want 42, 808, 850", GraphicsBytes, RecordBytes, slotBytes)
+	}
+}
+
+func TestRecordKeepsGraphicsBytesAtItsTime(t *testing.T) {
+	x := start(t, 0, true)
+	x.g.writeGraphics(1, 0xA1)
+	x.writeIDs(t, 1, 1)
+	x.waitKept(t, 1)
+	// The graphics page changes alone: that makes no record.
+	x.g.writeGraphics(2, 0xB2)
+	x.settle(t)
+	x.g.writeGraphics(3, 0xC3)
+	x.settle(t)
+	if n := x.kept(); n != 1 {
+		t.Fatalf("a change of the graphics page alone made %d records", n)
+	}
+	x.writeIDs(t, 2, 2)
+	x.waitKept(t, 2)
+
+	ss := stretches(t, x.r, 1)
+	b, _ := x.r.Records(nil, ss[0].ID, math.MinInt64, math.MaxInt64, 1, true)
+	recs, gfx := slots(t, b)
+	if len(recs) != 2 {
+		t.Fatalf("%d records, want 2", len(recs))
+	}
+	if !bytes.Equal(gfx[0], gfxPage(1, 0xA1)) {
+		t.Errorf("record 0 graphics = %x, want %x", gfx[0], gfxPage(1, 0xA1))
+	}
+	if !bytes.Equal(gfx[1], gfxPage(3, 0xC3)) {
+		t.Errorf("record 1 graphics = %x, want %x", gfx[1], gfxPage(3, 0xC3))
+	}
+}
+
+func TestRecordsWithAndWithoutGraphics(t *testing.T) {
+	x := start(t, 0, true)
+	for id := uint32(1); id <= 300; id++ {
+		x.g.writeGraphics(id, byte(id))
+		x.g.write(id)
+		x.settle(t)
+	}
+	x.waitKept(t, 300)
+	s := stretches(t, x.r, 1)[0]
+	rs := x.all(t, s.ID)
+
+	cases := []struct {
+		from, to int64
+		every    int
+	}{
+		{math.MinInt64, math.MaxInt64, 1},
+		{rs[100].time, rs[199].time, 1},
+		{rs[10].time + 1, rs[290].time - 1, 7},
+		{math.MinInt64, math.MaxInt64, 10},
+		{rs[299].time + 1, math.MaxInt64, 1},
+	}
+	for _, c := range cases {
+		plain, ok1 := x.r.Records(nil, s.ID, c.from, c.to, c.every, false)
+		wide, ok2 := x.r.Records(nil, s.ID, c.from, c.to, c.every, true)
+		if !ok1 || !ok2 {
+			t.Fatalf("%+v: ok %v %v", c, ok1, ok2)
+		}
+		n := len(plain) / RecordBytes
+		if len(plain) != n*RecordBytes || len(wide) != n*(RecordBytes+GraphicsBytes) {
+			t.Fatalf("%+v: %d bytes plain, %d with graphics", c, len(plain), len(wide))
+		}
+		recs, gfx := slots(t, wide)
+		for i := range recs {
+			if !bytes.Equal(recs[i], plain[i*RecordBytes:(i+1)*RecordBytes]) {
+				t.Fatalf("%+v: record %d differs", c, i)
+			}
+			id := binary.LittleEndian.Uint32(recs[i][8:])
+			if !bytes.Equal(gfx[i], gfxPage(id, byte(id))) {
+				t.Fatalf("%+v: record %d (id %d) graphics = %x", c, i, id, gfx[i])
+			}
+		}
+	}
+	// The same bytes as before graphics were kept: 808 per record, the packet inside.
+	plain, _ := x.r.Records(nil, s.ID, math.MinInt64, math.MaxInt64, 1, false)
+	if len(plain) != 300*808 {
+		t.Fatalf("%d bytes, want %d", len(plain), 300*808)
+	}
+	prefix, _ := x.r.Records([]byte("abc"), s.ID, rs[0].time, rs[0].time, 1, true)
+	if len(prefix) != 3+850 || string(prefix[:3]) != "abc" {
+		t.Fatalf("appended to dst: %d bytes", len(prefix))
+	}
+}
+
+func TestNoGraphicsPage(t *testing.T) {
+	x := startWith(t, 0, true, false)
+	x.writeIDs(t, 1, 20)
+	x.waitKept(t, 20)
+	if n := x.log.count("could not open the game's graphics"); n != 1 {
+		t.Fatalf("%d graphics open failures logged, want 1: %q", n, x.log.lines)
+	}
+	if n := x.log.count("could not open the game's data"); n != 0 {
+		t.Fatalf("the recording was held up: %q", x.log.lines)
+	}
+	ss := stretches(t, x.r, 1)
+	b, _ := x.r.Records(nil, ss[0].ID, math.MinInt64, math.MaxInt64, 1, true)
+	_, gfx := slots(t, b)
+	if len(gfx) != 20 {
+		t.Fatalf("%d records, want 20", len(gfx))
+	}
+	for i, g := range gfx {
+		if !allZero(g) {
+			t.Fatalf("record %d graphics = %x, want zeros", i, g)
+		}
+	}
+
+	// Two more game checks fail again: still one line. The packets go on, so no silence cuts
+	// the stretch.
+	asked := x.asked.Load()
+	id := uint32(21)
+	for x.asked.Load() < asked+3 {
+		x.writeIDs(t, id, id)
+		id++
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := x.log.count("could not open the game's graphics"); n != 1 {
+		t.Fatalf("%d graphics open failures logged, want 1: %q", n, x.log.lines)
+	}
+
+	// The page appears while the game runs.
+	before := int(id) - 1
+	x.g.openGraphics(false)
+	x.g.writeGraphics(9, 0x77)
+	for x.log.count("opened the game's graphics") == 0 {
+		x.writeIDs(t, id, id)
+		id++
+		before = int(id) - 1 // the last record that may still lack the page
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := x.log.count("opened the game's graphics"); n != 1 {
+		t.Fatalf("%d graphics opened lines, want 1: %q", n, x.log.lines)
+	}
+	x.writeIDs(t, id, id+19)
+	total := int(id) + 19
+	x.waitKept(t, total)
+	ss = stretches(t, x.r, 1)
+	if ss[0].Records != total {
+		t.Fatalf("%d records in the stretch, want %d", ss[0].Records, total)
+	}
+	b, _ = x.r.Records(nil, ss[0].ID, math.MinInt64, math.MaxInt64, 1, true)
+	_, gfx = slots(t, b)
+	for i, g := range gfx {
+		if i < 20 && !allZero(g) {
+			t.Fatalf("record %d graphics = %x, want zeros", i, g)
+		}
+		if i >= before+1 && !bytes.Equal(g, gfxPage(9, 0x77)) {
+			t.Fatalf("record %d graphics = %x, want the page", i, g)
+		}
+	}
+	if x.log.count("appeared") != 1 {
+		t.Fatalf("log: %q", x.log.lines)
+	}
 }

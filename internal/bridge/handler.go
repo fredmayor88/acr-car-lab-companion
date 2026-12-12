@@ -43,7 +43,7 @@ type Config struct {
 // TelemetrySource is what the telemetry paths need from the recorder.
 type TelemetrySource interface {
 	Index() (now int64, recording bool, stretches []telemetry.Stretch)
-	Records(dst []byte, id int, from, to int64, every int) ([]byte, bool)
+	Records(dst []byte, id int, from, to int64, every int, graphics bool) ([]byte, bool)
 }
 
 // NewHandler serves the /v1/ API. Origin and Host are checked before anything else.
@@ -306,12 +306,13 @@ func (h *handler) telemetryIndex(w http.ResponseWriter) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"now":         now,
-		"recordBytes": telemetry.RecordBytes,
-		"packetBytes": telemetry.PacketBytes,
-		"keepSeconds": telemetry.KeepSeconds,
-		"recording":   recording,
-		"stretches":   list,
+		"now":           now,
+		"recordBytes":   telemetry.RecordBytes,
+		"packetBytes":   telemetry.PacketBytes,
+		"graphicsBytes": telemetry.GraphicsBytes,
+		"keepSeconds":   telemetry.KeepSeconds,
+		"recording":     recording,
+		"stretches":     list,
 	})
 }
 
@@ -334,11 +335,21 @@ func (h *handler) telemetryRecords(w http.ResponseWriter, r *http.Request) {
 		every, err = strconv.ParseInt(q.Get("every"), 10, 64)
 		bad = bad || err != nil || every < 1 || every > 1000
 	}
+	graphics := false
+	if q.Has("graphics") {
+		switch q.Get("graphics") {
+		case "1":
+			graphics = true
+		case "0":
+		default:
+			bad = true
+		}
+	}
 	if bad {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad-request"})
 		return
 	}
-	data, ok := h.cfg.Telemetry.Records(nil, id, from, to, int(every))
+	data, ok := h.cfg.Telemetry.Records(nil, id, from, to, int(every), graphics)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no-stretch"})
 		return

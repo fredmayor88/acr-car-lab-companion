@@ -1,6 +1,8 @@
-// Package telemetry keeps the game's physics packets of the last 20 minutes in memory. It knows
+// Package telemetry keeps the game's physics packets of the last 20 minutes in memory, each with
+// the first bytes of the game's graphics page as they were when the packet was kept. It knows
 // nothing about what the bytes mean: a packet is kept when its first four bytes (the packet
-// number) change and the bytes after them are not all zero.
+// number) change and the bytes after them are not all zero. The graphics page never makes a
+// record and is optional: without it the recording goes on and the graphics bytes are zero.
 package telemetry
 
 import (
@@ -15,30 +17,36 @@ import (
 )
 
 const (
-	PacketBytes = 800               // the part of the physics page that is kept
-	RecordBytes = 8 + PacketBytes   // a record: the time in µs (int64, little-endian), then the packet
-	StaticBytes = 200               // the part of the static page that is kept; the player's name comes after it
-	KeepSeconds = 1200              // 20 minutes
-	KeepRecords = KeepSeconds * 334 // 20 minutes of packets at 334 a second
+	PacketBytes = 800             // the part of the physics page that is kept
+	RecordBytes = 8 + PacketBytes // a record: the time in µs (int64, little-endian), then the packet
+	StaticBytes = 200             // the part of the static page that is kept; the player's name comes after it
+	// The part of the graphics page that is kept with each record: its first 42 bytes. In memory,
+	// a record is followed by them (slotBytes in all); Records hands them out when asked.
+	GraphicsBytes = 42
+	KeepSeconds   = 1200              // 20 minutes
+	KeepRecords   = KeepSeconds * 334 // 20 minutes of packets at 334 a second
 )
 
 const (
 	physicsName  = `Local\acpmf_physics`
 	staticName   = `Local\acpmf_static`
-	checkEvery   = 2 * time.Second  // how often to ask whether the game runs
-	lookEvery    = time.Millisecond // how often to look at the physics page while it is open
-	gap          = 1_000_000        // µs without a packet that ends a stretch
-	pieceRecords = KeepRecords / 20 // one minute of records: the ring takes memory in pieces of this size
-	copyTries    = 3                // copies of a packet whose number changes while it is copied
+	graphicsName = `Local\acpmf_graphics`
+	slotBytes    = RecordBytes + GraphicsBytes // a slot of the ring: the time, the packet, the graphics bytes
+	checkEvery   = 2 * time.Second             // how often to ask whether the game runs
+	lookEvery    = time.Millisecond            // how often to look at the physics page while it is open
+	gap          = 1_000_000                   // µs without a packet that ends a stretch
+	pieceRecords = KeepRecords / 20            // one minute of records: the ring takes memory in pieces of this size
+	copyTries    = 3                           // copies of a packet whose number changes while it is copied
 )
 
 // Config is what a Recorder needs.
 type Config struct {
-	GameRunning     func() (bool, error) // reports whether the game runs; required for Run
-	Log             func(format string, args ...any)
-	Physics, Static string           // mapping names; "" = `Local\acpmf_physics`, `Local\acpmf_static`
-	Keep            int              // records in the ring; 0 = KeepRecords
-	Now             func() time.Time // wall clock for StartedAt; nil = time.Now
+	GameRunning func() (bool, error) // reports whether the game runs; required for Run
+	Log         func(format string, args ...any)
+	// Mapping names; "" = `Local\acpmf_physics`, `Local\acpmf_static`, `Local\acpmf_graphics`.
+	Physics, Static, Graphics string
+	Keep                      int              // records in the ring; 0 = KeepRecords
+	Now                       func() time.Time // wall clock for StartedAt; nil = time.Now
 }
 
 // Stretch is a run of records without a gap.
@@ -67,14 +75,17 @@ type Recorder struct {
 
 	// Used by Run's goroutine only.
 	phys, static *view
-	reopened     bool   // the pages were opened since the last kept record
-	looked       bool   // a packet was looked at since the pages were opened
-	lookedID     uint32 // number of the packet looked at last, kept or not
-	emptySeen    bool   // an empty packet was seen since the last kept record
-	openFailed   bool   // an open failure was logged
-	checkFailed  bool   // a GameRunning failure was logged
-	sending      bool   // the game's data appeared and has not stopped
-	sent         int    // records kept since the data appeared
+	gfx          *view               // the graphics page: nil while it cannot be opened
+	gfxFailed    bool                // a failure to open the graphics page was logged
+	gfxCopy      [GraphicsBytes]byte // the graphics bytes of the record being kept
+	reopened     bool                // the pages were opened since the last kept record
+	looked       bool                // a packet was looked at since the pages were opened
+	lookedID     uint32              // number of the packet looked at last, kept or not
+	emptySeen    bool                // an empty packet was seen since the last kept record
+	openFailed   bool                // an open failure was logged
+	checkFailed  bool                // a GameRunning failure was logged
+	sending      bool                // the game's data appeared and has not stopped
+	sent         int                 // records kept since the data appeared
 	packet       [PacketBytes]byte
 	nextID       int
 
@@ -98,6 +109,9 @@ func New(cfg Config) *Recorder {
 	if cfg.Static == "" {
 		cfg.Static = staticName
 	}
+	if cfg.Graphics == "" {
+		cfg.Graphics = graphicsName
+	}
 	if cfg.Keep <= 0 {
 		cfg.Keep = KeepRecords
 	}
@@ -118,7 +132,7 @@ func New(cfg Config) *Recorder {
 }
 
 // Run records until ctx is done. Every 2 s it asks whether the game runs; while it does, it
-// holds the game's two pages open and looks at the physics page every 1 ms.
+// holds the game's pages open and looks at the physics page every 1 ms.
 func (r *Recorder) Run(ctx context.Context) {
 	defer r.shut()
 	wait := time.NewTimer(0)
@@ -159,8 +173,9 @@ func (r *Recorder) Index() (now int64, recording bool, stretches []Stretch) {
 }
 
 // Records appends to dst the records of stretch id with from <= time <= to, every n-th (n >= 1),
-// in time order, as whole RecordBytes records. ok is false for an unknown stretch.
-func (r *Recorder) Records(dst []byte, id int, from, to int64, every int) (out []byte, ok bool) {
+// in time order, as whole RecordBytes records, or with graphics as RecordBytes + GraphicsBytes
+// records: each followed by the graphics bytes kept with it. ok is false for an unknown stretch.
+func (r *Recorder) Records(dst []byte, id int, from, to int64, every int, graphics bool) (out []byte, ok bool) {
 	every = max(every, 1)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -175,9 +190,13 @@ func (r *Recorder) Records(dst []byte, id int, from, to int64, every int) (out [
 	if lo >= hi {
 		return dst, true
 	}
-	dst = slices.Grow(dst, (hi-lo+every-1)/every*RecordBytes)
+	size := RecordBytes
+	if graphics {
+		size = slotBytes
+	}
+	dst = slices.Grow(dst, (hi-lo+every-1)/every*size)
 	for k := lo; k < hi; k += every {
-		dst = append(dst, r.record(s.first+int64(k))...)
+		dst = append(dst, r.record(s.first + int64(k))[:size]...)
 	}
 	return dst, true
 }
@@ -205,6 +224,7 @@ func (r *Recorder) check() {
 		return
 	}
 	if r.phys != nil {
+		r.openGraphics() // the page is optional: tried again at every check until it opens
 		return
 	}
 	phys, err := openView(r.cfg.Physics, PacketBytes)
@@ -229,7 +249,30 @@ func (r *Recorder) check() {
 		r.openFailed = false
 	}
 	r.reopened, r.looked = true, false
+	r.gfxFailed = false
+	r.openGraphics()
 	r.open.Store(true)
+}
+
+// openGraphics opens the graphics page if it is not open. It never stops the recording: when the
+// page cannot be opened it logs that once, until the page opens.
+func (r *Recorder) openGraphics() {
+	if r.gfx != nil {
+		return
+	}
+	gfx, err := openView(r.cfg.Graphics, GraphicsBytes)
+	if err != nil {
+		if !r.gfxFailed {
+			r.cfg.Log("telemetry: could not open the game's graphics page, recording without it, trying again every 2 s: %v", err)
+			r.gfxFailed = true
+		}
+		return
+	}
+	r.gfx = gfx
+	if r.gfxFailed {
+		r.cfg.Log("telemetry: opened the game's graphics page")
+		r.gfxFailed = false
+	}
 }
 
 // shut closes the pages, if open.
@@ -241,6 +284,10 @@ func (r *Recorder) shut() {
 		r.phys.close()
 		r.static.close()
 		r.phys, r.static = nil, nil
+		if r.gfx != nil {
+			r.gfx.close()
+			r.gfx = nil
+		}
 		r.open.Store(false)
 	}
 }
@@ -280,7 +327,23 @@ func (r *Recorder) copyPacket(id uint32) {
 	}
 }
 
-// keep adds r.packet to the ring as a record at time now.
+// copyGraphics copies the graphics page's first bytes into r.gfxCopy, again if the page's packet
+// number changed meanwhile. Without the page the bytes are zero.
+func (r *Recorder) copyGraphics() {
+	if r.gfx == nil {
+		r.gfxCopy = [GraphicsBytes]byte{}
+		return
+	}
+	for try := 1; ; try++ {
+		before := pageID(r.gfx.data)
+		copy(r.gfxCopy[:], r.gfx.data)
+		if pageID(r.gfx.data) == before || try == copyTries {
+			return
+		}
+	}
+}
+
+// keep adds r.packet to the ring as a record at time now, with the graphics page's first bytes.
 func (r *Recorder) keep(now int64, id uint32) {
 	var fresh *stretch
 	// The packet number did not go up from the last kept record's (with wrap-around), the game
@@ -297,6 +360,7 @@ func (r *Recorder) keep(now int64, id uint32) {
 		r.nextID++
 		r.reopened, r.emptySeen = false, false
 	}
+	r.copyGraphics()
 	r.put(now, r.packet[:], fresh)
 	r.nameStretch()
 	if !r.sending {
@@ -327,7 +391,7 @@ func (r *Recorder) stopped() {
 	r.sending = false
 }
 
-// put writes a record at time now with packet pkt, dropping the oldest if the ring is full. It
+// put writes a record at time now with packet pkt and the graphics bytes in r.gfxCopy, dropping the oldest if the ring is full. It
 // starts the stretch fresh with it, or adds it to the last stretch if fresh is nil.
 func (r *Recorder) put(now int64, pkt []byte, fresh *stretch) {
 	r.mu.Lock()
@@ -339,11 +403,12 @@ func (r *Recorder) put(now int64, pkt []byte, fresh *stretch) {
 	i := int(r.total % int64(r.cfg.Keep))
 	p := i / r.piece
 	if r.pieces[p] == nil {
-		r.pieces[p] = make([]byte, min(r.piece, r.cfg.Keep-p*r.piece)*RecordBytes)
+		r.pieces[p] = make([]byte, min(r.piece, r.cfg.Keep-p*r.piece)*slotBytes)
 	}
-	rec := r.pieces[p][i%r.piece*RecordBytes:][:RecordBytes]
+	rec := r.pieces[p][i%r.piece*slotBytes:][:slotBytes]
 	binary.LittleEndian.PutUint64(rec, uint64(now))
-	copy(rec[8:], pkt)
+	copy(rec[8:RecordBytes], pkt)
+	copy(rec[RecordBytes:], r.gfxCopy[:])
 
 	n := len(r.stretches)
 	if fresh != nil {
@@ -378,10 +443,11 @@ func (r *Recorder) dropOldest() {
 	}
 }
 
-// record is record n of the ring; it must still be in the ring.
+// record is the slot of record n of the ring (the record, then its graphics bytes); it must
+// still be in the ring.
 func (r *Recorder) record(n int64) []byte {
 	i := int(n % int64(r.cfg.Keep))
-	return r.pieces[i/r.piece][i%r.piece*RecordBytes:][:RecordBytes]
+	return r.pieces[i/r.piece][i%r.piece*slotBytes:][:slotBytes]
 }
 
 func (r *Recorder) timeAt(n int64) int64 {

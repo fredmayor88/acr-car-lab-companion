@@ -11,44 +11,72 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// fakeSize is the size of each of the stand-in's two pages.
+// fakeSize is the size of each of the stand-in's three pages.
 const fakeSize = 4096
 
-// fakeGame stands in for the game: it creates the two mappings under test-only names and
-// writes packets into the physics page.
+// fakeGame stands in for the game: it creates the three mappings under test-only names and
+// writes packets into the physics page and the graphics page.
 type fakeGame struct {
-	t                *testing.T
-	physics, static  string // mapping names
-	physH, staticH   windows.Handle
-	physAt, staticAt uintptr
-	phys             []byte
-	staticPage       []byte
+	t                         *testing.T
+	physics, static, graphics string // mapping names
+	physH, staticH, gfxH      windows.Handle
+	physAt, staticAt, gfxAt   uintptr
+	phys                      []byte
+	staticPage                []byte
+	gfx                       []byte
 }
 
 // newFakeGame creates the stand-in's mappings. They are closed when the test ends.
 func newFakeGame(t *testing.T) *fakeGame {
 	t.Helper()
 	g := &fakeGame{
-		t:       t,
-		physics: fmt.Sprintf(`Local\acr-test-physics-%d`, os.Getpid()),
-		static:  fmt.Sprintf(`Local\acr-test-static-%d`, os.Getpid()),
+		t:        t,
+		physics:  fmt.Sprintf(`Local\acr-test-physics-%d`, os.Getpid()),
+		static:   fmt.Sprintf(`Local\acr-test-static-%d`, os.Getpid()),
+		graphics: fmt.Sprintf(`Local\acr-test-graphics-%d`, os.Getpid()),
 	}
 	g.create(false)
 	t.Cleanup(g.close)
 	return g
 }
 
-// open creates both mappings again after close. The recorder may still hold the old ones open;
+// open creates the mappings again after close. The recorder may still hold the old ones open;
 // then the stand-in gets those, and the physics page keeps its last packet.
 func (g *fakeGame) open() { g.create(true) }
 
-// create creates both mappings and fills the static page with 0x55. The physics page of a new
-// mapping is all zero. Unless mayExist, a mapping that already exists fails the test.
+// create creates the three mappings and fills the static page with 0x55. The physics page and the
+// graphics page of a new mapping are all zero. Unless mayExist, a mapping that already exists
+// fails the test.
 func (g *fakeGame) create(mayExist bool) {
 	g.t.Helper()
 	g.physH, g.physAt, g.phys = createPage(g.t, g.physics, mayExist)
 	g.staticH, g.staticAt, g.staticPage = createPage(g.t, g.static, mayExist)
+	g.openGraphics(mayExist)
 	g.setStatic(0x55)
+}
+
+// openGraphics creates the graphics mapping.
+func (g *fakeGame) openGraphics(mayExist bool) {
+	g.t.Helper()
+	g.gfxH, g.gfxAt, g.gfx = createPage(g.t, g.graphics, mayExist)
+}
+
+// closeGraphics closes the graphics mapping alone. Safe to call twice.
+func (g *fakeGame) closeGraphics() {
+	if g.gfxAt != 0 {
+		windows.UnmapViewOfFile(g.gfxAt)
+		windows.CloseHandle(g.gfxH)
+		g.gfxAt, g.gfx = 0, nil
+	}
+}
+
+// writeGraphics puts a graphics page in place: fill in bytes 4 and up of the first 42 (and
+// byte 42, which no record keeps), then id at offset 0.
+func (g *fakeGame) writeGraphics(id uint32, fill byte) {
+	for i := 4; i <= GraphicsBytes; i++ {
+		g.gfx[i] = fill
+	}
+	atomic.StoreUint32((*uint32)(unsafe.Pointer(&g.gfx[0])), id)
 }
 
 // setStatic fills the static page with b.
@@ -58,8 +86,9 @@ func (g *fakeGame) setStatic(b byte) {
 	}
 }
 
-// close closes both mappings. Safe to call twice.
+// close closes all mappings. Safe to call twice.
 func (g *fakeGame) close() {
+	g.closeGraphics()
 	if g.physAt != 0 {
 		windows.UnmapViewOfFile(g.physAt)
 		windows.CloseHandle(g.physH)

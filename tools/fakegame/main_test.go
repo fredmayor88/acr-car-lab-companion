@@ -94,15 +94,21 @@ func TestPlaysRecording(t *testing.T) {
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
 
-	var phys, static []byte
+	var phys, static, gfx []byte
 	deadline := time.Now().Add(5 * time.Second)
-	for phys == nil || static == nil {
+	for phys == nil || static == nil || gfx == nil {
 		if time.Now().After(deadline) {
 			t.Fatal("the stand-in's pages did not appear")
 		}
 		if static == nil {
 			var c func()
 			if static, c, _ = openPage(staticName); c != nil {
+				defer c()
+			}
+		}
+		if gfx == nil {
+			var c func()
+			if gfx, c, _ = openPage(graphicsName); c != nil {
 				defer c()
 			}
 		}
@@ -145,6 +151,17 @@ func TestPlaysRecording(t *testing.T) {
 	case err := <-done:
 		if err != nil {
 			t.Errorf("exit: %v", err)
+		}
+		// Packet 1 is the first live packet (3 ms on the clock: the first write). Packet 3 makes
+		// 6 ms: no new write. The empty packet 2 changes nothing.
+		if n := binary.LittleEndian.Uint32(gfx); n != 1 {
+			t.Errorf("graphics packet number %d, want 1", n)
+		}
+		if got := utf16At(gfx, 12, len("00:00.003")); got != "00:00.003" {
+			t.Errorf("stage clock at 12: %q, want 00:00.003", got)
+		}
+		if binary.LittleEndian.Uint16(gfx[12+2*len("00:00.003"):]) != 0 {
+			t.Errorf("the clock text is not ended by a zero")
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("the stand-in did not exit at the end of the recording")
@@ -191,5 +208,33 @@ func TestBadArguments(t *testing.T) {
 	os.WriteFile(bad, make([]byte, 809), 0o600)
 	if ee, ok := exec.Command(exe, bad).Run().(*exec.ExitError); !ok || ee.ExitCode() != 2 {
 		t.Errorf("a file that is not whole records: %v", ee)
+	}
+}
+
+func TestStageClock(t *testing.T) {
+	var c stageClock
+	step := func(live bool, wantText string) {
+		t.Helper()
+		got, wrote := c.step(live)
+		if wrote != (wantText != "") || got != wantText {
+			t.Fatalf("step(%v) = %q, %v; want %q", live, got, wrote, wantText)
+		}
+	}
+	step(false, "")         // nothing played yet: nothing to write
+	step(true, "00:00.003") // 3 ms: the first write
+	step(true, "")          // 6 ms
+	step(true, "")          // 9 ms
+	step(false, "")         // an empty packet: the text stays
+	step(true, "00:00.012") // 12 ms: a new 10 ms step
+	step(true, "")          // 15 ms
+	step(true, "")          // 18 ms
+	step(true, "00:00.021") // 21 ms
+
+	var minute stageClock
+	for i := 1; i <= 20000; i++ {
+		text, wrote := minute.step(true)
+		if i == 20000 && (!wrote || text != "01:00.000") {
+			t.Fatalf("packet 20000 (60000 ms): %q, %v; want 01:00.000", text, wrote)
+		}
 	}
 }

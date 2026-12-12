@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -467,6 +468,7 @@ type fakeTelemetry struct {
 	gotFrom    int64
 	gotTo      int64
 	gotEvery   int
+	gotGfx     bool
 	recordsHit int
 }
 
@@ -474,9 +476,9 @@ func (f *fakeTelemetry) Index() (int64, bool, []telemetry.Stretch) {
 	return f.now, f.recording, f.stretches
 }
 
-func (f *fakeTelemetry) Records(dst []byte, id int, from, to int64, every int) ([]byte, bool) {
+func (f *fakeTelemetry) Records(dst []byte, id int, from, to int64, every int, graphics bool) ([]byte, bool) {
 	f.recordsHit++
-	f.gotID, f.gotFrom, f.gotTo, f.gotEvery = id, from, to, every
+	f.gotID, f.gotFrom, f.gotTo, f.gotEvery, f.gotGfx = id, from, to, every, graphics
 	if id != 7 {
 		return dst, false
 	}
@@ -519,7 +521,7 @@ func TestTelemetryIndex(t *testing.T) {
 		t.Errorf("Content-Type %q", ct)
 	}
 	m := jsonBody(t, w)
-	for k, want := range map[string]any{"now": 123456.0, "recordBytes": 808.0, "packetBytes": 800.0, "keepSeconds": 1200.0, "recording": true} {
+	for k, want := range map[string]any{"now": 123456.0, "recordBytes": 808.0, "packetBytes": 800.0, "graphicsBytes": 42.0, "keepSeconds": 1200.0, "recording": true} {
 		if m[k] != want {
 			t.Errorf("%s = %v, want %v", k, m[k], want)
 		}
@@ -603,7 +605,7 @@ func TestTelemetryRecordsBadRequests(t *testing.T) {
 	for _, q := range []string{
 		"stretch=7&every=0", "stretch=7&every=1001", "stretch=7&every=-1", "stretch=7&every=x",
 		"stretch=x", "", "stretch=", "stretch=7&from=1.5", "stretch=7&to=abc", "stretch=7&from=",
-		"stretch=1.0",
+		"stretch=1.0", "stretch=7&graphics=2", "stretch=7&graphics=x", "stretch=7&graphics=", "stretch=7&graphics=true",
 	} {
 		f := &fakeTelemetry{}
 		g := newTelemetryRig(t, f)
@@ -670,5 +672,31 @@ func TestTelemetryLogLine(t *testing.T) {
 	g.do("GET", "/v1/telemetry", nil, "")
 	if l := g.logged(); len(l) != 1 || !strings.Contains(l[0], "-> 200") {
 		t.Errorf("index line: %q", l)
+	}
+}
+
+func TestTelemetryRecordsGraphics(t *testing.T) {
+	data := bytes.Repeat([]byte{5}, 850*2)
+	for _, c := range []struct {
+		query string
+		want  bool
+	}{
+		{"stretch=7", false}, {"stretch=7&graphics=0", false}, {"stretch=7&graphics=1", true},
+	} {
+		f := &fakeTelemetry{data: data}
+		g := newTelemetryRig(t, f)
+		w := g.do("GET", "/v1/telemetry/records?"+c.query, nil, "")
+		if w.Code != 200 {
+			t.Fatalf("%s: status %d: %s", c.query, w.Code, w.Body)
+		}
+		if f.gotGfx != c.want {
+			t.Errorf("%s: graphics asked %v, want %v", c.query, f.gotGfx, c.want)
+		}
+		if cl := w.Header().Get("Content-Length"); cl != strconv.Itoa(len(data)) {
+			t.Errorf("%s: Content-Length %q, want %d", c.query, cl, len(data))
+		}
+		if l := g.logged(); len(l) != 1 || !strings.Contains(l[0], fmt.Sprintf("bytes=%d", len(data))) {
+			t.Errorf("%s: log %q", c.query, l)
+		}
 	}
 }
