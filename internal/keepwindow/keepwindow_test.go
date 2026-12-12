@@ -3,6 +3,7 @@ package keepwindow
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"testing"
 
 	"github.com/fredmayor88/acr-car-lab-companion/internal/appicon"
@@ -151,5 +152,27 @@ func TestLayout(t *testing.T) {
 	}
 	if maxTextWidth(96) != 600 || maxTextWidth(192) != 1200 {
 		t.Errorf("maxTextWidth %d, %d", maxTextWidth(96), maxTextWidth(192))
+	}
+}
+
+// A failure is tried again at the next call; a success is done once.
+func TestUntilDone(t *testing.T) {
+	var once untilDone
+	calls := 0
+	fail := errors.New("no")
+	f := func() error {
+		calls++
+		if calls < 3 {
+			return fail
+		}
+		return nil
+	}
+	for i, want := range []error{fail, fail, nil, nil, nil} {
+		if err := once.do(f); err != want {
+			t.Fatalf("call %d: %v, want %v", i+1, err, want)
+		}
+	}
+	if calls != 3 {
+		t.Fatalf("f ran %d times, want 3", calls)
 	}
 }

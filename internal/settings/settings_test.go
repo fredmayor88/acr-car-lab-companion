@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,5 +180,54 @@ func TestSaveFailureLeavesNoTemporaryFile(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 1 {
 		t.Fatalf("%d entries in the folder, want only the one that was there", len(entries))
+	}
+}
+
+// Save syncs the temporary file before the rename: after a power loss settings.json is the old
+// file or the new one, never empty.
+func TestSaveSyncsBeforeTheRename(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "{\n  \"keepMinutes\": 20\n}\n")
+	synced := 0
+	defer func(old func(*os.File) error) { syncFile = old }(syncFile)
+	syncFile = func(f *os.File) error {
+		synced++
+		if filepath.Base(f.Name()) == FileName || filepath.Dir(f.Name()) != dir {
+			t.Errorf("synced %s, want the temporary file beside %s", f.Name(), FileName)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, FileName)); string(b) != "{\n  \"keepMinutes\": 20\n}\n" {
+			t.Errorf("settings.json is %q before the sync, want the old file", b)
+		}
+		if err := f.Sync(); err != nil {
+			t.Errorf("sync: %v", err)
+		}
+		return nil
+	}
+	if err := Save(dir, Settings{KeepMinutes: 40}); err != nil {
+		t.Fatal(err)
+	}
+	if synced != 1 {
+		t.Fatalf("synced %d times, want 1", synced)
+	}
+	if s, err := Load(dir); err != nil || s.KeepMinutes != 40 {
+		t.Fatalf("%+v, %v", s, err)
+	}
+}
+
+func TestSaveSyncFailure(t *testing.T) {
+	dir := t.TempDir()
+	old := "{\n  \"keepMinutes\": 20\n}\n"
+	write(t, dir, old)
+	defer func(old func(*os.File) error) { syncFile = old }(syncFile)
+	syncFile = func(*os.File) error { return errors.New("sync failed") }
+	if err := Save(dir, Settings{KeepMinutes: 40}); err == nil || err.Error() != "sync failed" {
+		t.Fatalf("error %v, want the sync's", err)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("%d entries in the folder, want only %s", len(entries), FileName)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, FileName)); string(b) != old {
+		t.Fatalf("settings.json is %q, want the old file", b)
 	}
 }

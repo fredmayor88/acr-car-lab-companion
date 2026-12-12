@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
@@ -115,4 +116,23 @@ func layout(dpi, textW, lineH, labelH, note1H, note2H int) places {
 	y += btnH + margin
 	p.W, p.H = width+2*margin, y
 	return p
+}
+
+// untilDone runs a function until it succeeds once: a failure is tried again at the next call.
+type untilDone struct {
+	mu   sync.Mutex
+	done bool
+}
+
+func (u *untilDone) do(f func() error) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.done {
+		return nil
+	}
+	if err := f(); err != nil {
+		return err
+	}
+	u.done = true
+	return nil
 }

@@ -60,8 +60,12 @@ func Load(dir string) (Settings, error) {
 	return Settings{KeepMinutes: int(*m)}, nil
 }
 
+// syncFile writes a file's data through to the disk; tests replace it.
+var syncFile = (*os.File).Sync
+
 // Save writes s to dir, making the folder if needed: to a temporary file beside the old one,
-// then renamed over it.
+// synced to the disk, then renamed over the old one. After a power loss the file is the old one
+// or the new one, never empty.
 func Save(dir string, s Settings) error {
 	if dir == "" {
 		return errors.New("the program's folder is not known")
@@ -79,6 +83,9 @@ func Save(dir string, s Settings) error {
 		return err
 	}
 	_, err = tmp.Write(b)
+	if err == nil {
+		err = syncFile(tmp)
+	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}

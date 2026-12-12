@@ -45,7 +45,11 @@ func run(args []string) int {
 		err   error
 	}
 	done := make(chan result, 1)
-	w := &keepwindow.Window{Title: "ACR Car Lab Companion", Icon: appicon.ICO}
+	w := &keepwindow.Window{
+		Title: "ACR Car Lab Companion",
+		Icon:  appicon.ICO,
+		Log:   func(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...) },
+	}
 	w.Show(start, func(value int, ok bool, err error) { done <- result{value, ok, err} })
 	r := <-done
 	switch {

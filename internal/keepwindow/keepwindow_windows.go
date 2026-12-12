@@ -5,9 +5,11 @@ package keepwindow
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"sync"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -19,7 +21,6 @@ var (
 	user32   = windows.NewLazySystemDLL("user32.dll")
 	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
-	comctl32 = windows.NewLazySystemDLL("comctl32.dll")
 
 	procRegisterClassExW         = user32.NewProc("RegisterClassExW")
 	procCreateWindowExW          = user32.NewProc("CreateWindowExW")
@@ -59,7 +60,10 @@ var (
 	procSelectObject             = gdi32.NewProc("SelectObject")
 	procGetStockObject           = gdi32.NewProc("GetStockObject")
 	procGetModuleHandleW         = kernel32.NewProc("GetModuleHandleW")
-	procInitCommonControlsEx     = comctl32.NewProc("InitCommonControlsEx")
+	procCreateActCtxW            = kernel32.NewProc("CreateActCtxW")
+	procActivateActCtx           = kernel32.NewProc("ActivateActCtx")
+	procDeactivateActCtx         = kernel32.NewProc("DeactivateActCtx")
+	procReleaseActCtx            = kernel32.NewProc("ReleaseActCtx")
 )
 
 const (
@@ -122,6 +126,10 @@ const (
 	windowExStyle     = wsExControlParent
 	className         = "ACRCarLabCompanionKeepWindow"
 	perMonitorAwareV2 = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, (HANDLE)-4
+
+	actCtxResourceNameValid = 0x0008      // ACTCTX_FLAG_RESOURCE_NAME_VALID
+	shellManifestID         = 124         // the manifest in shell32.dll that names common controls 6
+	invalidHandle           = ^uintptr(0) // INVALID_HANDLE_VALUE
 )
 
 type point struct{ X, Y int32 }
@@ -179,12 +187,26 @@ type nonClientMetrics struct {
 	PaddedBorderWidth                      int32
 }
 
-type initCommonControls struct{ Size, ICC uint32 }
+type iccEx struct{ Size, ICC uint32 } // INITCOMMONCONTROLSEX
+
+// actCtx is ACTCTXW.
+type actCtx struct {
+	Size                  uint32
+	Flags                 uint32
+	Source                *uint16
+	ProcessorArchitecture uint16
+	LangID                uint16
+	AssemblyDirectory     *uint16
+	ResourceName          uintptr
+	ApplicationName       *uint16
+	Module                uintptr
+}
 
 // Window shows the window, one at a time. Its methods are safe to call from any goroutine.
 type Window struct {
-	Title string // the window's title
-	Icon  []byte // the window's icon, as an .ico file; nil: none
+	Title string                           // the window's title
+	Icon  []byte                           // the window's icon, as an .ico file; nil: none
+	Log   func(format string, args ...any) // gets a line when the window is drawn in the classic look; nil: none
 
 	mu      sync.Mutex
 	open    bool    // a window is being made, is open, or its result is being handed over
@@ -235,6 +257,76 @@ func (w *Window) run(start int, done func(int, bool, error)) {
 	w.mu.Unlock()
 }
 
+func (w *Window) log(format string, args ...any) {
+	if w.Log != nil {
+		w.Log(format, args...)
+	}
+}
+
+// themed creates and activates, on the calling thread, an activation context that names common
+// controls version 6, from the manifest Windows keeps in its own shell32.dll. The controls made
+// on the thread while it is active are drawn in the current Windows look (visual styles) instead
+// of the classic look. undo deactivates and releases it, on the same thread.
+func themed() (undo func(), err error) {
+	dir, err := windows.GetSystemDirectory()
+	if err != nil {
+		return nil, fmt.Errorf("find the system folder: %w", err)
+	}
+	source, _ := windows.UTF16PtrFromString(filepath.Join(dir, "shell32.dll"))
+	ctx := actCtx{Flags: actCtxResourceNameValid, Source: source, ResourceName: shellManifestID}
+	ctx.Size = uint32(unsafe.Sizeof(ctx))
+	h, _, e := procCreateActCtxW.Call(uintptr(unsafe.Pointer(&ctx)))
+	if h == invalidHandle {
+		return nil, fmt.Errorf("create the activation context for common controls 6: %w", winReason(e))
+	}
+	var cookie uintptr
+	if r, _, e := procActivateActCtx.Call(h, uintptr(unsafe.Pointer(&cookie))); r == 0 {
+		procReleaseActCtx.Call(h)
+		return nil, fmt.Errorf("activate the activation context for common controls 6: %w", winReason(e))
+	}
+	return func() {
+		procDeactivateActCtx.Call(0, cookie)
+		procReleaseActCtx.Call(h)
+	}, nil
+}
+
+// loadCommonControls loads comctl32.dll: version 6 while themed's activation context is active
+// (the system's side-by-side copy), else the system folder's version 5. It stays loaded: the
+// controls' code is in it.
+func loadCommonControls() (windows.Handle, error) {
+	h, err := windows.LoadLibraryEx("comctl32.dll", 0, windows.LOAD_LIBRARY_SEARCH_SYSTEM32)
+	if err != nil {
+		return 0, fmt.Errorf("load comctl32.dll: %w", err)
+	}
+	return h, nil
+}
+
+// initCommonControls registers the up and down buttons' window class of the comctl32.dll the
+// calling thread's activation context names.
+func initCommonControls() error {
+	h, err := loadCommonControls()
+	if err != nil {
+		return err
+	}
+	p, err := windows.GetProcAddress(h, "InitCommonControlsEx")
+	if err != nil {
+		return fmt.Errorf("find InitCommonControlsEx: %w", err)
+	}
+	icc := iccEx{Size: 8, ICC: iccUpDownClass}
+	if r, _, _ := syscall.SyscallN(p, uintptr(unsafe.Pointer(&icc))); r == 0 {
+		return errors.New("InitCommonControlsEx failed")
+	}
+	return nil
+}
+
+// winReason replaces the error of a failed Windows call when Windows set none.
+func winReason(err error) error {
+	if err == windows.Errno(0) {
+		return errors.New("unknown error")
+	}
+	return err
+}
+
 // state is one open window; only its thread uses it.
 type state struct {
 	hwnd, label, edit, updown, note1, note2, ok, cancel uintptr
@@ -250,15 +342,14 @@ type state struct {
 }
 
 var (
-	states    sync.Map // hwnd -> *state
-	classOnce sync.Once
-	classErr  error
-	instance  uintptr
-	wndProc   = windows.NewCallback(proc)
+	states   sync.Map  // hwnd -> *state
+	class    untilDone // a failed registration is tried again at the next opening
+	instance uintptr
+	wndProc  = windows.NewCallback(proc)
 )
 
 func registerClass() error {
-	classOnce.Do(func() {
+	return class.do(func() error {
 		instance, _, _ = procGetModuleHandleW.Call(0)
 		cursor, _, _ := procLoadCursorW.Call(0, idcArrow)
 		name, _ := windows.UTF16PtrFromString(className)
@@ -271,10 +362,10 @@ func registerClass() error {
 		}
 		wc.Size = uint32(unsafe.Sizeof(wc))
 		if r, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 && err != windows.Errno(errClassExists) {
-			classErr = fmt.Errorf("register the window class: %w", err)
+			return fmt.Errorf("register the window class: %w", winReason(err))
 		}
+		return nil
 	})
-	return classErr
 }
 
 // loop makes the window, runs its messages until it is gone, and returns what it was closed with.
@@ -282,8 +373,16 @@ func (w *Window) loop(start int) (int, bool, error) {
 	if procSetThreadDpiAwareness.Find() == nil {
 		procSetThreadDpiAwareness.Call(perMonitorAwareV2) // on failure the system scales the window
 	}
-	icc := initCommonControls{Size: 8, ICC: iccUpDownClass}
-	procInitCommonControlsEx.Call(uintptr(unsafe.Pointer(&icc)))
+	// The current Windows look for the controls made on this thread, until the window is gone.
+	// Without it they are drawn in the classic look, and the window still works.
+	if undo, err := themed(); err != nil {
+		w.log("keep window: drawn in the classic look: %v", err)
+	} else {
+		defer undo()
+	}
+	if err := initCommonControls(); err != nil {
+		w.log("keep window: %v", err) // making the up and down buttons then fails and says so
+	}
 	if err := registerClass(); err != nil {
 		return start, false, err
 	}

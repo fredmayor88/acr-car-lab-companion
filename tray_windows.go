@@ -133,7 +133,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 
 		// The window's goroutine hands an accepted value to the loop below, which alone changes
 		// the length, the menu line and the file.
-		window := &keepwindow.Window{Title: title, Icon: appicon.ICO}
+		window := &keepwindow.Window{Title: title, Icon: appicon.ICO, Log: lg.Printf}
 		kept := make(chan int)
 		minutes := keep.minutes
 
