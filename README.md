@@ -1,6 +1,6 @@
 # ACR Car Lab Companion
 
-A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It lets the Setups tab save a setup directly into Assetto Corsa Rally. You do not need to open or copy files by hand.
+A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It lets the Setups tab save a setup directly into Assetto Corsa Rally, and replay your recent driving on the car's suspension in 3D. You do not need to open or copy files by hand.
 
 ## What it does
 
@@ -10,6 +10,7 @@ A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It 
 - It reads and replaces one file: `%LOCALAPPDATA%\acr\Saved\SaveGames\CarSetupsDataSaveSlot.sav`. This is the game's file with your setups.
 - It does not write while the game (`acr.exe`) is running.
 - It keeps a backup of the file before every write.
+- While the game runs, it reads the game's live driving data and keeps the newest minutes of it in memory, so the page can replay a drive. See "What the app reads while the game runs" below.
 - It never connects to the internet.
 - This protects the file from other websites, not from programs on your PC. A program on your PC could pretend to be the page. But such a program can already change the save file directly, so the companion gives it nothing new.
 - It serves one Windows user at a time. If two users are signed in together, the program of the user who started it first answers on the port. The second user's page would then read and write the first user's save file.
@@ -49,12 +50,25 @@ The letters and digits must be the same as the hash in `acr-car-lab-companion.ex
 
 ## Use it
 
+### Save a setup
+
 1. Start the program.
 2. Open the Setups tab of a car on https://acr-car-lab.fredmayor.me.
 3. Press **Connect**. The page now reads your setups from the game.
-4. Make your setup and press **Save**.
+4. Make your setup and press **Save setup…**. Give it a name, choose the stage and the surface, and press **Save**.
 5. The game must be closed when you save. If it is running, the page refuses and tells you.
 6. Start the game. The new setup is in the list.
+
+A name the game already has for this car replaces that setup, after you press **Replace**. The pencil and the trashcan beside each of your setups rename and delete it. The game must be closed for these too, and the program keeps a backup first.
+
+### Replay a drive
+
+1. Start the program before you drive. It records only while it runs.
+2. Drive in the game. The game can stay open for the next steps.
+3. Open the Setups tab of the car you drove and press **Connect**.
+4. Press **Replay a drive** under the 3D view. The page lists your drives, newest first. Click one.
+5. In the list on the left, select the setup you drove. The page draws the drive with the setup selected there.
+6. To keep a drive, press **Save to a file…**. The program forgets the driving when you close it.
 
 ## Browsers
 
