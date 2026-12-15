@@ -19,13 +19,14 @@ A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It 
 
 - It does not load a setup into a running game. Close the game, save, then start the game.
 - It does not read the setups inside the file. The page prepares the file. The program only checks that the new file is a setups save and is not larger than 16 MB (a real one is well under 1 MB). Then it replaces the old file.
-- It does not start with Windows, update itself, or send any data.
+- It does not update itself or send any data.
+- It does not start with Windows unless you check **Start with Windows** in its menu. Then it adds one value under your user's `Run` key in the registry (`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`). When you uncheck **Start with Windows**, it removes that value.
 - It does not touch any other file of the game. During a write, it puts a temporary file `.companion-*.tmp` next to the save, then renames it over the save.
 - It does not delete old backups.
 
 ## What the app reads while the game runs
 
-While the game runs, the program reads the game's live driving data (speed, steering, pedals, tyres and so on) and the stage clock. The game updates it about 333 times a second. The program keeps the newest 25 minutes of driving, in memory only: older driving is dropped as new driving comes in. Only driving counts: time in the menus, in a pause or with the game closed drops nothing. A drive from an hour ago is still there, as long as you have not driven more than the kept minutes since. You can set 15 to 60 minutes: right-click the icon next to the clock and choose **Driving kept**. When you close the program, the data is gone. The program writes none of it to disk.
+While the game runs, the program reads the game's live driving data (speed, steering, pedals, tyres and so on) and the stage clock. The game updates it about 333 times a second. The program keeps the newest 25 minutes of driving, in memory only: older driving is dropped as new driving comes in. Only driving counts: time in the menus, in a pause or with the game closed drops nothing. A drive from an hour ago is still there, as long as you have not driven more than the kept minutes since. You can set 15 to 60 minutes: right-click the icon next to the clock and choose **Driving kept**. When you close the program, the data is gone. The program writes a drive to disk only when you press **Save…** in the page, into the drives folder: `Documents\ACR Car Lab\Drives` unless you choose another folder (see "Tray menu" below).
 
 The data does not leave your PC. The program only answers the page https://acr-car-lab.fredmayor.me, on this PC, with the same checks as for the save file. The program does not read what the data means; the page does. The program does not read your player name.
 
@@ -68,7 +69,7 @@ A name the game already has for this car replaces that setup, after you press **
 3. Open the Setups tab of the car you drove and press **Connect**.
 4. Press **Replay a drive** under the 3D view. The page lists your drives, newest first. Click one.
 5. In the list on the left, select the setup you drove. The page draws the drive with the setup selected there.
-6. To keep a drive, press **Save to a file…**. The program forgets the driving when you close it.
+6. To keep a drive, press **Save…**. The program saves it in the drives folder. The program forgets the driving when you close it.
 
 ## Browsers
 
@@ -101,15 +102,18 @@ Click the icon to see:
 - **ACR Car Lab Companion** and the version number (not clickable)
 - **Game: running**, **Game: closed** or **Game: unknown** (not clickable)
 - **Driving kept: 25 minutes…**: opens a small window where you set how many minutes of driving the program keeps, from 15 to 60
+- **Start with Windows**: when checked, the program starts when you sign in to Windows
 - **Open ACR Car Lab**: opens the site in your browser
 - **Open the backups folder**: opens the folder above
+- **Drives folder…**: opens a Windows window where you choose another folder for saved drives (the drives saved before stay in the old folder)
+- **Open the drives folder**: opens the drives folder
 - **Copy recent log lines**: copies the last lines of the log, to paste into a problem report
 - **Show the log file in Explorer**: opens the folder of the log, with the log file selected
 - **Quit**: stops the program
 
 ## If something goes wrong
 
-The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. Paths inside your user folder are written as `%LOCALAPPDATA%`, so the log does not carry your Windows user name. The setting is kept in `%LOCALAPPDATA%\ACR Car Lab Companion\settings.json`.
+The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. Paths inside your user folder are written as `%LOCALAPPDATA%` or `%USERPROFILE%`, so the log does not carry your Windows user name. Both settings, the minutes of driving kept and the drives folder, are kept in `%LOCALAPPDATA%\ACR Car Lab Companion\settings.json`.
 
 To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-car-lab-companion/issues. To look at the file yourself, choose **Show the log file in Explorer** in the same menu.
 
