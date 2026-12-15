@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/fredmayor88/acr-car-lab-companion/internal/drives"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
 
@@ -38,6 +39,9 @@ type Config struct {
 	// Telemetry is where the recorded packets come from. nil: /v1/telemetry and
 	// /v1/telemetry/records answer 404 not-found, as an app without the feature.
 	Telemetry TelemetrySource
+	// Drives is the drives folder. nil: /v1/drives and /v1/drives/file answer 404 not-found and
+	// /v1/status has no drives entry, as an app without the feature.
+	Drives *drives.Folder
 }
 
 // TelemetrySource is what the telemetry paths need from the recorder.
@@ -183,6 +187,21 @@ func (h *handler) route(w http.ResponseWriter, r *http.Request) {
 		} else {
 			h.telemetryRecords(w, r)
 		}
+	case "/v1/drives", "/v1/drives/file":
+		if h.cfg.Drives == nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not-found"})
+			return
+		}
+		switch {
+		case r.URL.Path == "/v1/drives" && r.Method == http.MethodGet:
+			h.listDrives(w)
+		case r.URL.Path == "/v1/drives/file" && r.Method == http.MethodGet:
+			h.getDrive(w, r)
+		case r.URL.Path == "/v1/drives/file" && r.Method == http.MethodPut:
+			h.putDrive(w, r)
+		default:
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method-not-allowed"})
+		}
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not-found"})
 	}
@@ -237,13 +256,17 @@ func (h *handler) status(w http.ResponseWriter) {
 			"modified": info.Modified.UTC().Format(time.RFC3339),
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"name":     AppName,
 		"version":  h.cfg.Version,
 		"protocol": Protocol,
 		"game":     map[string]any{"running": running},
 		"save":     save,
-	})
+	}
+	if h.cfg.Drives != nil {
+		out["drives"] = map[string]any{"dir": h.cfg.Drives.Dir()}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (h *handler) getSave(w http.ResponseWriter) {
@@ -360,6 +383,86 @@ func (h *handler) telemetryRecords(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	w.Write(data)
 	note(w, " bytes=%d", len(data))
+}
+
+func (h *handler) listDrives(w http.ResponseWriter) {
+	files, err := h.cfg.Drives.List()
+	if err != nil {
+		writeDriveError(w, err)
+		return
+	}
+	list := make([]map[string]any, 0, len(files))
+	for _, f := range files {
+		list = append(list, map[string]any{
+			"name":     f.Name,
+			"size":     f.Size,
+			"modified": f.Modified.UTC().Format(time.RFC3339),
+		})
+	}
+	note(w, " files=%d", len(list))
+	writeJSON(w, http.StatusOK, map[string]any{"dir": h.cfg.Drives.Dir(), "files": list})
+}
+
+// getDrive streams one drive file. The name is only judged by the drives package.
+func (h *handler) getDrive(w http.ResponseWriter, r *http.Request) {
+	f, size, err := h.cfg.Drives.Open(r.URL.Query().Get("name"))
+	if err != nil {
+		writeDriveError(w, err)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	w.WriteHeader(http.StatusOK)
+	io.Copy(w, io.LimitReader(f, size))
+	note(w, " size=%d", size)
+}
+
+// countReader counts what Create takes from the body, for the log line.
+type countReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// putDrive writes the body to a new drive file; it never replaces one. The body is streamed.
+func (h *handler) putDrive(w http.ResponseWriter, r *http.Request) {
+	limit := h.cfg.Drives.Max
+	if limit <= 0 {
+		limit = drives.MaxBytes
+	}
+	body := &countReader{r: http.MaxBytesReader(unwrapped(w), r.Body, limit+1)}
+	name, path, err := h.cfg.Drives.Create(r.URL.Query().Get("name"), body)
+	if err != nil {
+		writeDriveError(w, err)
+		return
+	}
+	note(w, " size=%d", body.n)
+	writeJSON(w, http.StatusCreated, map[string]any{"name": name, "path": path})
+}
+
+// writeDriveError answers a drives failure. The reason goes to the page only: an OS error
+// carries the file's path, and the log never holds a drive file's name.
+func writeDriveError(w http.ResponseWriter, err error) {
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.Is(err, drives.ErrBadName):
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": drives.ErrBadName.Error()})
+	case errors.Is(err, drives.ErrNoFile):
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": drives.ErrNoFile.Error()})
+	case errors.Is(err, drives.ErrTooLarge) || errors.As(err, &tooBig):
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": drives.ErrTooLarge.Error()})
+	default:
+		note(w, " error=failed")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]any{"error": "failed", "reason": err.Error()})
+	}
 }
 
 func writeStoreError(w http.ResponseWriter, err error) {

@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fredmayor88/acr-car-lab-companion/internal/drives"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
 
@@ -28,6 +30,7 @@ type rig struct {
 	running bool
 	gameErr error
 	dev     bool
+	folder  *drives.Folder // nil: the app has no drives folder
 
 	logMu sync.Mutex
 	lines []string // what the handler logged
@@ -35,9 +38,15 @@ type rig struct {
 
 func newRig(t *testing.T, dev bool) *rig {
 	t.Helper()
-	g := &rig{t: t, store: newStore(t), dev: dev}
+	return newRigWith(t, dev, drives.New(t.TempDir()))
+}
+
+func newRigWith(t *testing.T, dev bool, folder *drives.Folder) *rig {
+	t.Helper()
+	g := &rig{t: t, store: newStore(t), dev: dev, folder: folder}
 	g.h = NewHandler(Config{
 		Store:   g.store,
+		Drives:  folder,
 		Version: "0.1.0",
 		Port:    48620,
 		Dev:     dev,
@@ -121,6 +130,7 @@ func TestStatus(t *testing.T) {
 		"version":  "0.1.0",
 		"protocol": float64(1),
 		"game":     map[string]any{"running": false},
+		"drives":   map[string]any{"dir": g.folder.Dir()},
 		"save": map[string]any{
 			"found":    true,
 			"etag":     ETag(data),
@@ -717,5 +727,252 @@ func TestTelemetryRecordsGraphics(t *testing.T) {
 		if l := g.logged(); len(l) != 1 || !strings.Contains(l[0], fmt.Sprintf("bytes=%d", len(data))) {
 			t.Errorf("%s: log %q", c.query, l)
 		}
+	}
+}
+
+// --- drives folder ---
+
+func driveNames(t *testing.T, g *rig) []string {
+	t.Helper()
+	entries, err := os.ReadDir(g.folder.Dir())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+func driveURL(name string) string {
+	return "/v1/drives/file?name=" + url.QueryEscape(name)
+}
+
+func TestStatusHasDrivesDir(t *testing.T) {
+	g := newRig(t, false)
+	got := jsonBody(t, g.do("GET", "/v1/status", nil, ""))
+	if !reflect.DeepEqual(got["drives"], map[string]any{"dir": g.folder.Dir()}) {
+		t.Fatalf("drives = %v", got["drives"])
+	}
+}
+
+func TestNoDrivesFolderConfigured(t *testing.T) {
+	g := newRigWith(t, false, nil)
+	if _, has := jsonBody(t, g.do("GET", "/v1/status", nil, ""))["drives"]; has {
+		t.Fatal("status has a drives key without a folder")
+	}
+	for _, c := range [][2]string{{"GET", "/v1/drives"}, {"GET", driveURL("a.acrdrive")}, {"PUT", driveURL("a.acrdrive")}} {
+		w := g.do(c[0], c[1], []byte("x"), "")
+		if w.Code != 404 || !reflect.DeepEqual(jsonBody(t, w), map[string]any{"error": "not-found"}) {
+			t.Fatalf("%s %s: %d %s", c[0], c[1], w.Code, w.Body)
+		}
+	}
+}
+
+func TestDrivesListEmpty(t *testing.T) {
+	g := newRig(t, false)
+	w := g.do("GET", "/v1/drives", nil, "")
+	if w.Code != 200 {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	if !strings.Contains(w.Body.String(), `"files":[]`) {
+		t.Fatalf("body %s", w.Body)
+	}
+	if got := jsonBody(t, w)["dir"]; got != g.folder.Dir() {
+		t.Fatalf("dir = %v", got)
+	}
+}
+
+func TestDrivesRoundTrip(t *testing.T) {
+	g := newRig(t, false)
+	data := make([]byte, 100000)
+	for i := range data {
+		data[i] = byte(i * 7)
+	}
+	name := "My drive é.acrdrive"
+	w := g.do("PUT", driveURL(name), data, "")
+	if w.Code != 201 {
+		t.Fatalf("put %d: %s", w.Code, w.Body)
+	}
+	put := jsonBody(t, w)
+	if put["name"] != name || put["path"] != filepath.Join(g.folder.Dir(), name) {
+		t.Fatalf("put answer %v", put)
+	}
+
+	w = g.do("GET", "/v1/drives", nil, "")
+	files, _ := jsonBody(t, w)["files"].([]any)
+	if len(files) != 1 {
+		t.Fatalf("files %v", files)
+	}
+	f := files[0].(map[string]any)
+	if f["name"] != name || f["size"] != float64(len(data)) {
+		t.Fatalf("file %v", f)
+	}
+	if _, err := time.Parse(time.RFC3339, f["modified"].(string)); err != nil || !strings.HasSuffix(f["modified"].(string), "Z") {
+		t.Fatalf("modified %v", f["modified"])
+	}
+
+	w = g.do("GET", driveURL(name), nil, "")
+	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), data) {
+		t.Fatalf("get %d, %d bytes", w.Code, w.Body.Len())
+	}
+	if w.Header().Get("Content-Type") != "application/octet-stream" ||
+		w.Header().Get("Content-Length") != strconv.Itoa(len(data)) {
+		t.Fatalf("headers %v", w.Header())
+	}
+}
+
+func TestDrivesPutSameNameTwice(t *testing.T) {
+	g := newRig(t, false)
+	if w := g.do("PUT", driveURL("a.acrdrive"), []byte("one"), ""); w.Code != 201 {
+		t.Fatalf("first %d", w.Code)
+	}
+	w := g.do("PUT", driveURL("a.acrdrive"), []byte("two"), "")
+	if w.Code != 201 || jsonBody(t, w)["name"] != "a (2).acrdrive" {
+		t.Fatalf("second %d %s", w.Code, w.Body)
+	}
+	if got := driveNames(t, g); !reflect.DeepEqual(got, []string{"a (2).acrdrive", "a.acrdrive"}) {
+		t.Fatalf("folder %v", got)
+	}
+}
+
+func TestDrivesPutAtOnce(t *testing.T) {
+	g := newRig(t, false)
+	var wg sync.WaitGroup
+	codes := make([]int, 2)
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[i] = g.do("PUT", driveURL("same.acrdrive"), []byte{byte(i)}, "").Code
+		}()
+	}
+	wg.Wait()
+	if codes[0] != 201 || codes[1] != 201 || len(driveNames(t, g)) != 2 {
+		t.Fatalf("codes %v, folder %v", codes, driveNames(t, g))
+	}
+}
+
+func TestDrivesBadNames(t *testing.T) {
+	g := newRig(t, false)
+	names := []string{
+		"", "plain.txt", ".acrdrive", "..\\x.acrdrive", "../x.acrdrive", "a/b.acrdrive",
+		"a:b.acrdrive", "CON.acrdrive", "nul.txt.acrdrive", "trail .acrdrive", "dot..acrdrive",
+		"ctl\x01.acrdrive", strings.Repeat("a", 201) + ".acrdrive",
+	}
+	for _, n := range names {
+		for _, m := range []string{"GET", "PUT"} {
+			w := g.do(m, driveURL(n), []byte("x"), "")
+			if w.Code != 400 || !reflect.DeepEqual(jsonBody(t, w), map[string]any{"error": "bad-name"}) {
+				t.Errorf("%s %q: %d %s", m, n, w.Code, w.Body)
+			}
+		}
+	}
+	// no name at all
+	for _, m := range []string{"GET", "PUT"} {
+		if w := g.do(m, "/v1/drives/file", []byte("x"), ""); w.Code != 400 {
+			t.Errorf("%s without name: %d", m, w.Code)
+		}
+	}
+	if got := driveNames(t, g); len(got) != 0 {
+		t.Fatalf("folder not untouched: %v", got)
+	}
+}
+
+func TestDrivesUnknownName(t *testing.T) {
+	g := newRig(t, false)
+	w := g.do("GET", driveURL("nothing.acrdrive"), nil, "")
+	if w.Code != 404 || !reflect.DeepEqual(jsonBody(t, w), map[string]any{"error": "no-file"}) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestDrivesTooLarge(t *testing.T) {
+	g := newRig(t, false)
+	g.folder.Max = 10
+	for _, n := range []int{11, 5000} {
+		w := g.do("PUT", driveURL("big.acrdrive"), make([]byte, n), "")
+		if w.Code != 413 || !reflect.DeepEqual(jsonBody(t, w), map[string]any{"error": "too-large"}) {
+			t.Fatalf("%d bytes: %d %s", n, w.Code, w.Body)
+		}
+	}
+	if got := driveNames(t, g); len(got) != 0 {
+		t.Fatalf("left behind: %v", got)
+	}
+	if w := g.do("PUT", driveURL("ok.acrdrive"), make([]byte, 10), ""); w.Code != 201 {
+		t.Fatalf("exactly the limit: %d", w.Code)
+	}
+}
+
+func TestDrivesForbiddenOrigin(t *testing.T) {
+	g := newRig(t, false)
+	for _, c := range [][2]string{{"GET", "/v1/drives"}, {"GET", driveURL("a.acrdrive")}, {"PUT", driveURL("a.acrdrive")}} {
+		w := g.req(c[0], c[1], "https://evil.example", "127.0.0.1:48620", []byte("x"), "")
+		if w.Code != 403 {
+			t.Fatalf("%s %s: %d", c[0], c[1], w.Code)
+		}
+	}
+	if got := driveNames(t, g); len(got) != 0 {
+		t.Fatalf("folder %v", got)
+	}
+}
+
+func TestDrivesWrongMethod(t *testing.T) {
+	g := newRig(t, false)
+	for _, c := range [][2]string{
+		{"POST", "/v1/drives"}, {"PUT", "/v1/drives"}, {"DELETE", driveURL("a.acrdrive")}, {"POST", driveURL("a.acrdrive")},
+	} {
+		w := g.do(c[0], c[1], []byte("x"), "")
+		if w.Code != 405 || !reflect.DeepEqual(jsonBody(t, w), map[string]any{"error": "method-not-allowed"}) {
+			t.Fatalf("%s %s: %d %s", c[0], c[1], w.Code, w.Body)
+		}
+	}
+	if got := driveNames(t, g); len(got) != 0 {
+		t.Fatalf("folder %v", got)
+	}
+}
+
+func TestDrivesLogHoldsNoName(t *testing.T) {
+	g := newRig(t, false)
+	g.folder.Max = 50
+	name := "SECRETNAME.acrdrive"
+	g.do("PUT", driveURL(name), []byte("hello"), "")
+	g.do("PUT", driveURL(name), []byte("hello"), "")
+	g.do("PUT", driveURL(name), make([]byte, 99), "")
+	g.do("GET", driveURL(name), nil, "")
+	g.do("GET", driveURL("SECRETNAME-missing.acrdrive"), nil, "")
+	g.do("GET", driveURL("SECRETNAME/x.acrdrive"), nil, "")
+	g.do("PUT", driveURL("SECRETNAME/x.acrdrive"), []byte("x"), "")
+	g.do("POST", driveURL(name), nil, "")
+	g.do("GET", "/v1/drives", nil, "")
+	g.req("PUT", driveURL(name), "https://evil.example", "127.0.0.1:48620", []byte("x"), "")
+	lines := g.logged()
+	if len(lines) != 10 {
+		t.Fatalf("got %d lines: %q", len(lines), lines)
+	}
+	for _, l := range lines {
+		if strings.Contains(strings.ToUpper(l), "SECRETNAME") {
+			t.Errorf("log line holds the name: %q", l)
+		}
+	}
+	if !strings.HasSuffix(lines[0], "-> 201 size=5") || !strings.HasSuffix(lines[3], "-> 200 size=5") ||
+		!strings.HasSuffix(lines[8], "-> 200 files=2") {
+		t.Errorf("notes: %q", lines)
+	}
+}
+
+func TestDrivesPreflightAndCache(t *testing.T) {
+	g := newRig(t, false)
+	w := g.do("OPTIONS", "/v1/drives/file", nil, "")
+	if w.Code != 204 || w.Header().Get("Access-Control-Allow-Methods") != "GET, PUT" {
+		t.Fatalf("preflight %d %v", w.Code, w.Header())
+	}
+	w = g.do("GET", "/v1/drives", nil, "")
+	if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Access-Control-Allow-Origin") != SiteOrigin {
+		t.Fatalf("headers %v", w.Header())
 	}
 }
