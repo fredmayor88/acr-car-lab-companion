@@ -81,6 +81,92 @@ func TestLoadBadFile(t *testing.T) {
 	}
 }
 
+func jsonPath(p string) string { return strings.ReplaceAll(p, `\`, `\\`) }
+
+func TestLoadGoodDrivesDir(t *testing.T) {
+	d := filepath.Join(t.TempDir(), "d")
+	for content, want := range map[string]Settings{
+		`{"keepMinutes": 30, "drivesDir": "` + jsonPath(d) + `"}`: {30, d},
+		`{"keepMinutes": 30, "drivesDir": ""}`:                    {30, ""},
+		`{"keepMinutes": 30, "drivesDir": null}`:                  {30, ""},
+		`{"keepMinutes": 30}`:                                     {30, ""},
+	} {
+		dir := t.TempDir()
+		write(t, dir, content)
+		s, err := Load(dir)
+		if err != nil || s != want {
+			t.Errorf("%q: %+v, %v; want %+v, no error", content, s, err, want)
+		}
+	}
+}
+
+func TestLoadBadDrivesDir(t *testing.T) {
+	for _, bad := range []string{`"drives"`, `5`, `true`, `["x"]`, `{}`} {
+		dir := t.TempDir()
+		write(t, dir, `{"keepMinutes": 30, "drivesDir": `+bad+`}`)
+		s, err := Load(dir)
+		if s != (Settings{KeepMinutes: 30}) {
+			t.Errorf("drivesDir %s: %+v, want {30, \"\"}", bad, s)
+		}
+		if err == nil || !strings.Contains(err.Error(), "drivesDir") || strings.Contains(err.Error(), "keepMinutes") {
+			t.Errorf("drivesDir %s: error %v, want one that names drivesDir only", bad, err)
+		}
+	}
+}
+
+func TestLoadBadKeepMinutesGoodDrivesDir(t *testing.T) {
+	d := filepath.Join(t.TempDir(), "d")
+	dir := t.TempDir()
+	write(t, dir, `{"keepMinutes": 99, "drivesDir": "`+jsonPath(d)+`"}`)
+	s, err := Load(dir)
+	if s != (Settings{KeepMinutes: Defaults().KeepMinutes, DrivesDir: d}) {
+		t.Errorf("%+v, want the default minutes and %q", s, d)
+	}
+	if err == nil || !strings.Contains(err.Error(), "keepMinutes") || strings.Contains(err.Error(), "drivesDir") {
+		t.Errorf("error %v, want one that names keepMinutes only", err)
+	}
+	// No keepMinutes at all, a good drivesDir: still reported.
+	write(t, dir, `{"drivesDir": "`+jsonPath(d)+`"}`)
+	s, err = Load(dir)
+	if s.DrivesDir != d || err == nil || !strings.Contains(err.Error(), "keepMinutes") {
+		t.Errorf("%+v, %v", s, err)
+	}
+}
+
+func TestLoadBothKeysBad(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, `{"keepMinutes": "x", "drivesDir": 5}`)
+	s, err := Load(dir)
+	if s != Defaults() {
+		t.Errorf("%+v, want the defaults", s)
+	}
+	if err == nil || !strings.Contains(err.Error(), "keepMinutes") || !strings.Contains(err.Error(), "drivesDir") || !strings.Contains(err.Error(), "; ") {
+		t.Errorf("error %v, want both keys joined with \"; \"", err)
+	}
+}
+
+func TestSaveThenLoadDrivesDir(t *testing.T) {
+	dir := t.TempDir()
+	want := Settings{KeepMinutes: 40, DrivesDir: filepath.Join(t.TempDir(), "d")}
+	if err := Save(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Load(dir); err != nil || s != want {
+		t.Fatalf("%+v, %v; want %+v", s, err, want)
+	}
+}
+
+func TestSaveWithoutDrivesDirHasNoKey(t *testing.T) {
+	dir := t.TempDir()
+	if err := Save(dir, Settings{KeepMinutes: 40}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, FileName))
+	if strings.Contains(string(b), "drivesDir") {
+		t.Fatalf("file %q has a drivesDir key", b)
+	}
+}
+
 func TestLoadUnreadable(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, FileName), 0o755); err != nil { // a folder where the file goes

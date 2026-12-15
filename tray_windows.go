@@ -102,11 +102,11 @@ func gameLine(running bool, err error) string {
 }
 
 // keeper is what the "Driving kept" line needs: the recorder, the folder of the settings file
-// and the length at start.
+// and the settings at start (all of them, so saving one keeps the others).
 type keeper struct {
-	rec     *telemetry.Recorder
-	dir     string
-	minutes int
+	rec *telemetry.Recorder
+	dir string
+	set settings.Settings
 }
 
 // saveFailure is the text shown when the setting cannot be saved. It gives only the underlying
@@ -130,7 +130,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 		header.Disable()
 		status := systray.AddMenuItem(gameLine(game.Running()), "")
 		status.Disable()
-		keepLine := systray.AddMenuItem(keepwindow.MenuLine(keep.minutes), "")
+		keepLine := systray.AddMenuItem(keepwindow.MenuLine(keep.set.KeepMinutes), "")
 		site := systray.AddMenuItem("Open ACR Car Lab", "")
 		backups := systray.AddMenuItem("Open the backups folder", "")
 		copyLines := systray.AddMenuItem("Copy recent log lines", "")
@@ -141,7 +141,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 		// the length, the menu line and the file.
 		window := &keepwindow.Window{Title: title, Icon: appicon.ICO, Log: lg.Printf}
 		kept := make(chan int)
-		minutes := keep.minutes
+		minutes := keep.set.KeepMinutes
 
 		go func() {
 			tick := time.NewTicker(2 * time.Second)
@@ -172,8 +172,9 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 					lg.Printf("keep minutes: %d -> %d", minutes, n)
 					keep.rec.SetKeepMinutes(n)
 					minutes = n
+					keep.set.KeepMinutes = n
 					keepLine.SetTitle(keepwindow.MenuLine(n))
-					if err := settings.Save(keep.dir, settings.Settings{KeepMinutes: n}); err != nil {
+					if err := settings.Save(keep.dir, keep.set); err != nil {
 						// The log gets the whole error (which file, which step); the box only the cause.
 						// The box waits for OK; the menu keeps working.
 						lg.Printf("settings: could not save: %v", err)

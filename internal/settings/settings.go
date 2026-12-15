@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
@@ -19,7 +20,8 @@ const FileName = "settings.json"
 
 // Settings is what the file holds.
 type Settings struct {
-	KeepMinutes int `json:"keepMinutes"` // minutes of driving kept, 15 to 60
+	KeepMinutes int    `json:"keepMinutes"`         // minutes of driving kept, 15 to 60
+	DrivesDir   string `json:"drivesDir,omitempty"` // the drives folder; empty = the default folder
 }
 
 // Defaults are the settings when the file does not exist or cannot be used.
@@ -28,8 +30,11 @@ func Defaults() Settings {
 }
 
 // Load reads the settings from dir. Without a file it returns the defaults and no error. A file
-// that cannot be read or parsed, or a keepMinutes that is not a whole number from 15 to 60, gives
-// the defaults and an error that says why. Keys other than keepMinutes are ignored.
+// that cannot be read or parsed gives the defaults and an error that says why. Each key is checked
+// by itself: a keepMinutes that is not a whole number from 15 to 60 (or is missing) gives the
+// default minutes, a drivesDir that is not an absolute path (or not a string) gives "". The other
+// key keeps its value, and the error names every key that was not usable, joined with "; ". Keys
+// other than these two are ignored.
 func Load(dir string) (Settings, error) {
 	if dir == "" {
 		return Defaults(), errors.New("the program's folder is not known")
@@ -45,19 +50,45 @@ func Load(dir string) (Settings, error) {
 	if err := json.Unmarshal(b, &keys); err != nil {
 		return Defaults(), fmt.Errorf("%s is not a JSON object: %v", FileName, err)
 	}
+	s := Defaults()
+	var problems []string
+	if minutes, err := loadKeepMinutes(keys); err != nil {
+		problems = append(problems, err.Error())
+	} else {
+		s.KeepMinutes = minutes
+	}
+	if raw, ok := keys["drivesDir"]; ok {
+		var d *string
+		switch {
+		case json.Unmarshal(raw, &d) != nil:
+			problems = append(problems, fmt.Sprintf("%s: drivesDir is %s, not a text", FileName, raw))
+		case d != nil && *d != "" && !filepath.IsAbs(*d):
+			problems = append(problems, fmt.Sprintf("%s: drivesDir is %s, not a full path", FileName, raw))
+		case d != nil:
+			s.DrivesDir = *d
+		}
+	}
+	if len(problems) > 0 {
+		return s, errors.New(strings.Join(problems, "; "))
+	}
+	return s, nil
+}
+
+// loadKeepMinutes gives the keepMinutes of the file's keys, or an error that says why not.
+func loadKeepMinutes(keys map[string]json.RawMessage) (int, error) {
 	raw, ok := keys["keepMinutes"]
 	if !ok {
-		return Defaults(), fmt.Errorf("%s has no keepMinutes", FileName)
+		return 0, fmt.Errorf("%s has no keepMinutes", FileName)
 	}
 	var m *float64
 	if err := json.Unmarshal(raw, &m); err != nil || m == nil || *m != math.Trunc(*m) {
-		return Defaults(), fmt.Errorf("%s: keepMinutes is %s, not a whole number", FileName, raw)
+		return 0, fmt.Errorf("%s: keepMinutes is %s, not a whole number", FileName, raw)
 	}
 	if *m < telemetry.MinKeepMinutes || *m > telemetry.MaxKeepMinutes {
-		return Defaults(), fmt.Errorf("%s: keepMinutes is %s, not %d to %d", FileName, raw,
+		return 0, fmt.Errorf("%s: keepMinutes is %s, not %d to %d", FileName, raw,
 			telemetry.MinKeepMinutes, telemetry.MaxKeepMinutes)
 	}
-	return Settings{KeepMinutes: int(*m)}, nil
+	return int(*m), nil
 }
 
 // syncFile writes a file's data through to the disk; tests replace it.
