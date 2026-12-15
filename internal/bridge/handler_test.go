@@ -936,32 +936,77 @@ func TestDrivesWrongMethod(t *testing.T) {
 	}
 }
 
-func TestDrivesLogHoldsNoName(t *testing.T) {
+func TestDrivesLogHoldsName(t *testing.T) {
 	g := newRig(t, false)
 	g.folder.Max = 50
-	name := "SECRETNAME.acrdrive"
+	name := "My drive.acrdrive"
 	g.do("PUT", driveURL(name), []byte("hello"), "")
 	g.do("PUT", driveURL(name), []byte("hello"), "")
 	g.do("PUT", driveURL(name), make([]byte, 99), "")
 	g.do("GET", driveURL(name), nil, "")
-	g.do("GET", driveURL("SECRETNAME-missing.acrdrive"), nil, "")
-	g.do("GET", driveURL("SECRETNAME/x.acrdrive"), nil, "")
-	g.do("PUT", driveURL("SECRETNAME/x.acrdrive"), []byte("x"), "")
+	g.do("GET", driveURL("missing.acrdrive"), nil, "")
+	g.do("GET", driveURL("a/x.acrdrive"), nil, "")
+	g.do("PUT", driveURL("a/x.acrdrive"), []byte("x"), "")
+	g.do("GET", "/v1/drives/file", nil, "")
 	g.do("POST", driveURL(name), nil, "")
 	g.do("GET", "/v1/drives", nil, "")
 	g.req("PUT", driveURL(name), "https://evil.example", "127.0.0.1:48620", []byte("x"), "")
+	file := "/v1/drives/file " + site + " -> "
+	want := []string{
+		"PUT " + file + "201 name=My drive.acrdrive size=5",
+		"PUT " + file + "201 name=My drive.acrdrive saved=My drive (2).acrdrive size=5",
+		"PUT " + file + "413 name=My drive.acrdrive error=too-large",
+		"GET " + file + "200 name=My drive.acrdrive size=5",
+		"GET " + file + "404 name=missing.acrdrive error=no-file",
+		"GET " + file + "400 name=a/x.acrdrive error=bad-name",
+		"PUT " + file + "400 name=a/x.acrdrive error=bad-name",
+		"GET " + file + "400 name=- error=bad-name",
+		"POST " + file + "405 error=method-not-allowed",
+		"GET /v1/drives " + site + " -> 200 files=2",
+		"PUT /v1/drives/file origin=https://evil.example host=127.0.0.1:48620 -> 403 error=forbidden",
+	}
 	lines := g.logged()
-	if len(lines) != 10 {
-		t.Fatalf("got %d lines: %q", len(lines), lines)
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got  %q\nwant %q", lines, want)
 	}
 	for _, l := range lines {
-		if strings.Contains(strings.ToUpper(l), "SECRETNAME") {
-			t.Errorf("log line holds the name: %q", l)
+		if strings.Contains(strings.ToLower(l), strings.ToLower(g.folder.Dir())) {
+			t.Errorf("log line holds the drives folder: %q", l)
 		}
 	}
-	if !strings.HasSuffix(lines[0], "-> 201 size=5") || !strings.HasSuffix(lines[3], "-> 200 size=5") ||
-		!strings.HasSuffix(lines[8], "-> 200 files=2") {
-		t.Errorf("notes: %q", lines)
+}
+
+func TestDrivesLogCleansName(t *testing.T) {
+	g := newRig(t, false)
+	g.do("GET", driveURL("evil\r\n2026-12-15 fake line\u2028.acrdrive"), nil, "")
+	g.do("PUT", driveURL("evil\r\nfake.acrdrive"), []byte("x"), "")
+	long := strings.Repeat("\u00e9", 300)
+	g.do("GET", driveURL(long), nil, "")
+	file := "/v1/drives/file " + site + " -> "
+	want := []string{
+		"GET " + file + "400 name=evil2026-12-15 fake line.acrdrive error=bad-name",
+		"PUT " + file + "400 name=evilfake.acrdrive error=bad-name",
+		"GET " + file + "400 name=" + strings.Repeat("\u00e9", 200) + " error=bad-name",
+	}
+	lines := g.logged()
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got  %q\nwant %q", lines, want)
+	}
+}
+
+func TestDrivesLogSavedNameIsCleaned(t *testing.T) {
+	g := newRig(t, false)
+	// A format character (zero-width space) is a legal file name character, but not a log one.
+	name := "a\u200bb.acrdrive"
+	g.do("PUT", driveURL(name), []byte("1"), "")
+	w := g.do("PUT", driveURL(name), []byte("2"), "")
+	if w.Code != 201 || jsonBody(t, w)["name"] != "a\u200bb (2).acrdrive" {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	lines := g.logged()
+	want := "PUT /v1/drives/file " + site + " -> 201 name=ab.acrdrive saved=ab (2).acrdrive size=1"
+	if len(lines) != 2 || lines[1] != want {
+		t.Fatalf("got  %q\nwant %q", lines, want)
 	}
 }
 
@@ -977,9 +1022,9 @@ func TestDrivesPreflightAndCache(t *testing.T) {
 	}
 }
 
-func TestDrivesFailedAnswerKeepsNameOutOfLog(t *testing.T) {
+func TestDrivesFailedAnswerKeepsFolderOutOfLog(t *testing.T) {
 	g := newRig(t, false)
-	blocker := filepath.Join(t.TempDir(), "SECRETNAME-blocker")
+	blocker := filepath.Join(t.TempDir(), "SECRETFOLDER-blocker")
 	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -989,12 +1034,15 @@ func TestDrivesFailedAnswerKeepsNameOutOfLog(t *testing.T) {
 	if w.Code != 500 || got["error"] != "failed" || got["reason"] == "" || got["reason"] == nil {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if !strings.Contains(fmt.Sprint(got["reason"]), "SECRETNAME") {
+	if !strings.Contains(fmt.Sprint(got["reason"]), "SECRETFOLDER") {
 		t.Fatalf("test no longer reaches a path error: %v", got["reason"])
 	}
 	lines := g.logged()
-	if len(lines) != 1 || !strings.HasSuffix(lines[0], "-> 500 error=failed") ||
-		strings.Contains(strings.ToUpper(lines[0]), "SECRETNAME") {
-		t.Fatalf("log: %q", lines)
+	want := "PUT /v1/drives/file " + site + " -> 500 name=a.acrdrive error=failed"
+	if len(lines) != 1 || lines[0] != want {
+		t.Fatalf("got  %q\nwant %q", lines, want)
+	}
+	if strings.Contains(strings.ToUpper(lines[0]), "SECRETFOLDER") || strings.Contains(lines[0], "reason") {
+		t.Fatalf("log holds the folder or the reason: %q", lines[0])
 	}
 }

@@ -6,6 +6,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/drives"
 )
 
 const site = "origin=" + SiteOrigin + " host=127.0.0.1:48620"
@@ -154,5 +158,38 @@ func TestNilLogDoesNotPanic(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != 200 {
 		t.Fatalf("status %d", w.Code)
+	}
+}
+
+// The bridge logs the requested drive name as sent; the app's log writer, given the home
+// folder to hide (as main.go does), puts its placeholder in place of the folder.
+func TestLogHidesHomeFolderInDriveName(t *testing.T) {
+	home := `C:\Users\someone`
+	lg := applog.Open(t.TempDir(), func() time.Time { return time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC) },
+		map[string]string{home: "%USERPROFILE%", "C:/Users/someone": "%USERPROFILE%"})
+	defer lg.Close()
+	h := NewHandler(Config{
+		Store: newStore(t), Drives: drives.New(t.TempDir()), Version: "0.1.0", Port: 48620,
+		GameRunning: func() (bool, error) { return false, nil },
+		Log:         lg.Printf,
+	})
+	for _, name := range []string{home + `\x.acrdrive`, `c:/users/SOMEONE/y.acrdrive`} {
+		r := httptest.NewRequest("GET", driveURL(name), nil)
+		r.Host = "127.0.0.1:48620"
+		r.Header.Set("Origin", SiteOrigin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 400 {
+			t.Fatalf("%q: status %d", name, w.Code)
+		}
+	}
+	got := lg.Recent(10)
+	want := "2026-12-15 10:00:00 GET /v1/drives/file " + site + ` -> 400 name=%USERPROFILE%\x.acrdrive error=bad-name` + "\n" +
+		"2026-12-15 10:00:00 GET /v1/drives/file " + site + " -> 400 name=%USERPROFILE%/y.acrdrive error=bad-name\n"
+	if got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+	if strings.Contains(strings.ToLower(got), "someone") {
+		t.Fatalf("the home folder is in the log: %q", got)
 	}
 }

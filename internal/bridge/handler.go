@@ -34,7 +34,7 @@ type Config struct {
 	Dev         bool
 	GameRunning func() (bool, error)
 	// Log, if set, gets one line per request, when the answer is sent. It never gets file
-	// contents or an ETag.
+	// contents, an ETag or the drives folder's path; it gets a drive file's name.
 	Log func(format string, args ...any)
 	// Telemetry is where the recorded packets come from. nil: /v1/telemetry and
 	// /v1/telemetry/records answer 404 not-found, as an app without the feature.
@@ -403,9 +403,12 @@ func (h *handler) listDrives(w http.ResponseWriter) {
 	writeJSON(w, http.StatusOK, map[string]any{"dir": h.cfg.Drives.Dir(), "files": list})
 }
 
-// getDrive streams one drive file. The name is only judged by the drives package.
+// getDrive streams one drive file. The name is only judged by the drives package; the log
+// line gets it as asked for, cleaned.
 func (h *handler) getDrive(w http.ResponseWriter, r *http.Request) {
-	f, size, err := h.cfg.Drives.Open(r.URL.Query().Get("name"))
+	name := r.URL.Query().Get("name")
+	note(w, " name=%s", clean(name))
+	f, size, err := h.cfg.Drives.Open(name)
 	if err != nil {
 		writeDriveError(w, err)
 		return
@@ -431,23 +434,30 @@ func (c *countReader) Read(p []byte) (int, error) {
 }
 
 // putDrive writes the body to a new drive file; it never replaces one. The body is streamed.
+// The log line gets the name asked for and, when the file was saved under another one, that
+// name too, both cleaned.
 func (h *handler) putDrive(w http.ResponseWriter, r *http.Request) {
 	limit := h.cfg.Drives.Max
 	if limit <= 0 {
 		limit = drives.MaxBytes
 	}
 	body := &countReader{r: http.MaxBytesReader(unwrapped(w), r.Body, limit+1)}
-	name, path, err := h.cfg.Drives.Create(r.URL.Query().Get("name"), body)
+	asked := r.URL.Query().Get("name")
+	note(w, " name=%s", clean(asked))
+	name, path, err := h.cfg.Drives.Create(asked, body)
 	if err != nil {
 		writeDriveError(w, err)
 		return
+	}
+	if name != asked {
+		note(w, " saved=%s", clean(name))
 	}
 	note(w, " size=%d", body.n)
 	writeJSON(w, http.StatusCreated, map[string]any{"name": name, "path": path})
 }
 
 // writeDriveError answers a drives failure. The reason goes to the page only: an OS error
-// carries the file's path, and the log never holds a drive file's name.
+// carries the file's path, which holds the drives folder's path, and the log never holds that.
 func writeDriveError(w http.ResponseWriter, err error) {
 	var tooBig *http.MaxBytesError
 	switch {

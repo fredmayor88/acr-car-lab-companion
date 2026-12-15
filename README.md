@@ -105,7 +105,7 @@ Click the icon to see:
 - **ACR Car Lab Companion** and the version number (not clickable)
 - **Game: running**, **Game: closed** or **Game: unknown** (not clickable)
 - **Driving kept: 25 minutes…**: opens a small window where you set how many minutes of driving the program keeps, from 15 to 60
-- **Start with Windows**: when checked, the program starts when you sign in to Windows. If you move the exe or replace it with a newer one under another name, check **Start with Windows** again.
+- **Start with Windows**: when checked, the program starts when you sign in to Windows. If you move the exe or replace it with a newer one under another name, check **Start with Windows** again. If you turn the program off in the Startup apps list of Windows, the line shows unchecked.
 - **Open ACR Car Lab**: opens the site in your browser
 - **Open the backups folder**: opens the folder above
 - **Select drives folder…**: opens the Windows folder picker, where you choose another folder for saved drives. The drives saved before stay in the old folder.
@@ -116,7 +116,7 @@ Click the icon to see:
 
 ## If something goes wrong
 
-The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. It never records the names of your drive files or the drives folder you chose. Paths inside your user folder are written as `%LOCALAPPDATA%`, `%USERPROFILE%` or `%DOCUMENTS%`, so the log does not carry your Windows user name. Both settings, the minutes of driving kept and the drives folder, are kept in `%LOCALAPPDATA%\ACR Car Lab Companion\settings.json`.
+The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. It records the names of the drive files you save and open. It never records the drives folder you chose. Paths inside your user folder are written as `%LOCALAPPDATA%`, `%USERPROFILE%` or `%DOCUMENTS%`, so the log does not carry your Windows user name. Both settings, the minutes of driving kept and the drives folder, are kept in `%LOCALAPPDATA%\ACR Car Lab Companion\settings.json`.
 
 To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-car-lab-companion/issues. To look at the file yourself, choose **Show the log file in Explorer** in the same menu.
 
