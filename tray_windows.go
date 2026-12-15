@@ -296,6 +296,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 						go showFailure(lg, startFailure(err))
 						break
 					}
+					startFailing = false // a later failing tick is logged again
 					if now {
 						startLine.Check()
 						lg.Printf("start with Windows: on")

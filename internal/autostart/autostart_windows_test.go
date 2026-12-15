@@ -288,7 +288,9 @@ func TestSetOffRemovesBothValues(t *testing.T) {
 	}
 }
 
-func TestEmptyApprovedFieldIsNotLookedAt(t *testing.T) {
+// With Approved empty, Set on, Enabled, Set off and Enabled again give the same answers as a
+// Run value alone gives.
+func TestEmptyApprovedFieldKeepsOldBehaviour(t *testing.T) {
 	e := testEntry(t)
 	if e.Approved != "" {
 		t.Fatal("testEntry must leave Approved empty")
