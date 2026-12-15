@@ -190,7 +190,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 		startLine := systray.AddMenuItemCheckbox("Start with Windows", "", startOn)
 		site := systray.AddMenuItem("Open ACR Car Lab", "")
 		backups := systray.AddMenuItem("Open the backups folder", "")
-		drivesLine := systray.AddMenuItem("Drives folder…", "")
+		drivesLine := systray.AddMenuItem("Select drives folder…", "")
 		openDrives := systray.AddMenuItem("Open the drives folder", "")
 		if drv.folder == nil {
 			drivesLine.Disable()

@@ -108,7 +108,7 @@ Click the icon to see:
 - **Start with Windows**: when checked, the program starts when you sign in to Windows. If you move the exe or replace it with a newer one under another name, check **Start with Windows** again.
 - **Open ACR Car Lab**: opens the site in your browser
 - **Open the backups folder**: opens the folder above
-- **Drives folder…**: opens the Windows folder picker, where you choose another folder for saved drives. The drives saved before stay in the old folder.
+- **Select drives folder…**: opens the Windows folder picker, where you choose another folder for saved drives. The drives saved before stay in the old folder.
 - **Open the drives folder**: opens the drives folder
 - **Copy recent log lines**: copies the last lines of the log, to paste into a problem report
 - **Show the log file in Explorer**: opens the folder of the log, with the log file selected
