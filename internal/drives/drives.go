@@ -112,7 +112,7 @@ func (f *Folder) List() ([]File, error) {
 	out := []File{}
 	for _, e := range entries {
 		name := e.Name()
-		if !e.Type().IsRegular() || !hasExt(name) || len(name) == len(Ext) {
+		if !e.Type().IsRegular() || CheckName(name) != nil {
 			continue
 		}
 		info, err := e.Info()
@@ -223,7 +223,16 @@ func (f *Folder) Create(name string, body io.Reader) (written, path string, err 
 	for i := 1; ; i++ {
 		cand := name
 		if i > 1 {
-			cand = fmt.Sprintf("%s (%d)%s", base, i, ext)
+			// Keep the candidate legal: shorten the base when the suffix would pass the limit.
+			suffix := fmt.Sprintf(" (%d)%s", i, ext)
+			b := []rune(base)
+			if room := maxNameRunes - utf8.RuneCountInString(suffix); len(b) > room {
+				b = b[:room]
+			}
+			cand = strings.TrimRight(string(b), " .") + suffix
+			if err := CheckName(cand); err != nil {
+				return "", "", err
+			}
 		}
 		p := filepath.Join(dir, cand)
 		fh, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)

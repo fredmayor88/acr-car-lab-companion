@@ -262,3 +262,39 @@ func TestCreateConcurrent(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateLongNameStaysLegal(t *testing.T) {
+	dir := t.TempDir()
+	f := New(dir)
+	name := strings.Repeat("é", 200-len(Ext)) + Ext
+	if _, _, err := f.Create(name, strings.NewReader("first")); err != nil {
+		t.Fatal(err)
+	}
+	written, _, err := f.Create(name, strings.NewReader("second"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len([]rune(written)); n > 200 || CheckName(written) != nil || written == name {
+		t.Fatalf("written %q (%d runes)", written, n)
+	}
+	fh, _, err := f.Open(written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fh.Close()
+	b, _ := io.ReadAll(fh)
+	if string(b) != "second" {
+		t.Fatalf("got %q", b)
+	}
+}
+
+func TestListSkipsIllegalNames(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "ok.acrdrive", "x")
+	put(t, dir, "a .acrdrive", "x")
+	put(t, dir, strings.Repeat("a", 201)+Ext, "x")
+	files, err := New(dir).List()
+	if err != nil || len(files) != 1 || files[0].Name != "ok.acrdrive" {
+		t.Fatalf("List = %v, %v", files, err)
+	}
+}
