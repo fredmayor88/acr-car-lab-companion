@@ -193,6 +193,31 @@ func TestStartFailureText(t *testing.T) {
 	}
 }
 
+func TestCheckStart(t *testing.T) {
+	failed := errors.New("access is denied")
+	cases := []struct {
+		name               string
+		shown, failing, on bool
+		err                error
+		want               startCheck
+	}{
+		{"turned off in Windows", true, false, false, nil, startCheck{mark: false, change: true}},
+		{"turned on in Windows", false, false, true, nil, startCheck{mark: true, change: true}},
+		{"still on", true, false, true, nil, startCheck{mark: true}},
+		{"still off", false, false, false, nil, startCheck{mark: false}},
+		{"first failed read keeps the mark, logged", true, false, false, failed,
+			startCheck{mark: true, logErr: true, failing: true}},
+		{"next failed read keeps the mark, not logged", false, true, true, failed,
+			startCheck{mark: false, failing: true}},
+		{"read works again", true, true, false, nil, startCheck{mark: false, change: true}},
+	}
+	for _, c := range cases {
+		if got := checkStart(c.shown, c.failing, c.on, c.err); got != c.want {
+			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestDrivesSaveFailureText(t *testing.T) {
 	got := drivesSaveFailure(errors.New("the disk is full."))
 	want := "Could not save the setting: the disk is full. The program uses the new drives folder until it is closed."

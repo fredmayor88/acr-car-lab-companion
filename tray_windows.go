@@ -136,6 +136,25 @@ func startFailure(err error) string {
 	return fmt.Sprintf("Could not change the start with Windows setting: %s.", failureReason(err))
 }
 
+// startCheck is the outcome of one periodic read of the start with Windows setting.
+type startCheck struct {
+	mark    bool // the mark the line shows after the read
+	change  bool // mark differs from what the line showed
+	logErr  bool // the read failed and the read before it did not: log it, once
+	failing bool // the read failed; give it to the next call
+}
+
+// checkStart decides the start with Windows mark after a periodic read, so the mark follows
+// Windows (the Startup apps list included) while the program runs. shown is what the line
+// shows, failing whether the read before failed, on and err the answer of this read. A failed
+// read leaves the mark as it is and is logged only when the read before did not fail.
+func checkStart(shown, failing, on bool, err error) startCheck {
+	if err != nil {
+		return startCheck{mark: shown, logErr: !failing, failing: true}
+	}
+	return startCheck{mark: on, change: on != shown}
+}
+
 // pickFailure is the text shown when the folder picker cannot be opened.
 func pickFailure(err error) string {
 	return fmt.Sprintf("Could not open the folder picker: %s.", failureReason(err))
@@ -180,11 +199,12 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 		status.Disable()
 		keepLine := systray.AddMenuItem(keepwindow.MenuLine(keep.set.KeepMinutes), "")
 		exe, exeErr := os.Executable()
-		startOn := false
+		startOn, startFailing := false, false
 		if exeErr == nil {
 			var err error
 			if startOn, err = autostart.Default().Enabled(exe); err != nil {
 				lg.Printf("start with Windows: could not read it: %v", err)
+				startFailing = true
 			}
 		}
 		startLine := systray.AddMenuItemCheckbox("Start with Windows", "", startOn)
@@ -219,6 +239,21 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 					return
 				case <-tick.C:
 					status.SetTitle(gameLine(game.Running()))
+					if exeErr == nil {
+						// The mark follows Windows: the program can be turned off in the Startup apps
+						// list while it runs.
+						on, err := autostart.Default().Enabled(exe)
+						c := checkStart(startLine.Checked(), startFailing, on, err)
+						startFailing = c.failing
+						if c.logErr {
+							lg.Printf("start with Windows: could not read it: %v", err)
+						}
+						if c.change && c.mark {
+							startLine.Check()
+						} else if c.change {
+							startLine.Uncheck()
+						}
+					}
 				case <-keepLine.ClickedCh:
 					window.Show(minutes, func(value int, ok bool, err error) {
 						if err != nil {

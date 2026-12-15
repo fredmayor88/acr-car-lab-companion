@@ -21,7 +21,7 @@ A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It 
 - It does not load a setup into a running game. Close the game, save, then start the game.
 - It does not read the setups inside the file. The page prepares the file. The program only checks that the new file is a setups save and is not larger than 16 MB (a real one is well under 1 MB). Then it replaces the old file.
 - It does not update itself or send any data.
-- It does not start with Windows unless you check **Start with Windows** in its menu. Then it adds one value under your user's `Run` key in the registry (`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`). When you uncheck **Start with Windows**, it removes that value.
+- It does not start with Windows unless you check **Start with Windows** in its menu. Then it adds one value under your user's `Run` key in the registry (`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`). When you uncheck **Start with Windows**, it removes that value. Both ways it also removes the mark Windows keeps for the program when you turn it off in the Startup apps list.
 - It does not touch any other file of the game. During a write, it puts a temporary file `.companion-*.tmp` next to the save, then renames it over the save.
 - It does not delete old backups.
 
