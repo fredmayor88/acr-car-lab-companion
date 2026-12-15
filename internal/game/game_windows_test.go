@@ -24,6 +24,17 @@ func TestProcessNamedMissing(t *testing.T) {
 	}
 }
 
+// Only the returned text is checked: nothing is made in the Documents folder.
+func TestDefaultDrivesDir(t *testing.T) {
+	dir, err := DefaultDrivesDir()
+	if err != nil {
+		t.Fatalf("DefaultDrivesDir: %v", err)
+	}
+	if !filepath.IsAbs(dir) || !strings.HasSuffix(dir, `\ACR Car Lab\Drives`) {
+		t.Fatalf("DefaultDrivesDir = %q; want an absolute path ending in \\ACR Car Lab\\Drives", dir)
+	}
+}
+
 func TestDirs(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", `C:\X`)
 	save, err := SaveDir()

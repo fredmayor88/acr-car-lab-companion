@@ -48,6 +48,17 @@ func BackupDir() (string, error) {
 	return filepath.Join(dir, "Backups"), nil
 }
 
+// DefaultDrivesDir is the drives folder when the player has not chosen one: ACR Car Lab\Drives in
+// the user's Documents folder (which Windows may keep elsewhere, in OneDrive for example). It does
+// not make the folder.
+func DefaultDrivesDir() (string, error) {
+	docs, err := windows.KnownFolderPath(windows.FOLDERID_Documents, 0)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(docs, "ACR Car Lab", "Drives"), nil
+}
+
 // Running reports whether a process named acr.exe exists, in any letter case.
 func Running() (bool, error) { return processNamed(processName) }
 

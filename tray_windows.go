@@ -18,6 +18,7 @@ import (
 	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/autostart"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/bridge"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/drives"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/keepwindow"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/settings"
@@ -110,29 +111,60 @@ type keeper struct {
 	set settings.Settings
 }
 
-// saveFailure is the text shown when the setting cannot be saved. It gives only the underlying
-// cause, in plain words: the innermost of the wrapped errors (no paths, no step); the log gets
-// the whole error.
-func saveFailure(err error, minutes int) string {
+// failureReason is the underlying cause of err for a failure box, in plain words: the innermost
+// of the wrapped errors (no paths, no step), without its final full stop. The log gets the whole
+// error.
+func failureReason(err error) string {
 	for inner := errors.Unwrap(err); inner != nil; inner = errors.Unwrap(err) {
 		err = inner
 	}
-	reason := strings.TrimSuffix(winReason(err).Error(), ".") // Windows texts end in a full stop already
-	return fmt.Sprintf("Could not save the setting: %s. The program keeps %d minutes of driving until it is closed.", reason, minutes)
+	return strings.TrimSuffix(winReason(err).Error(), ".") // Windows texts end in a full stop already
 }
 
-// startFailure is the text shown when the start with Windows setting cannot be changed or
-// read: the innermost cause, in plain words, as saveFailure gives it.
+// saveFailure is the text shown when the minutes setting cannot be saved.
+func saveFailure(err error, minutes int) string {
+	return fmt.Sprintf("Could not save the setting: %s. The program keeps %d minutes of driving until it is closed.", failureReason(err), minutes)
+}
+
+// drivesSaveFailure is the text shown when the drives folder setting cannot be saved.
+func drivesSaveFailure(err error) string {
+	return fmt.Sprintf("Could not save the setting: %s. The program uses the new drives folder until it is closed.", failureReason(err))
+}
+
+// startFailure is the text shown when the start with Windows setting cannot be changed or read.
 func startFailure(err error) string {
-	for inner := errors.Unwrap(err); inner != nil; inner = errors.Unwrap(err) {
-		err = inner
+	return fmt.Sprintf("Could not change the start with Windows setting: %s.", failureReason(err))
+}
+
+// pickFailure is the text shown when the folder picker cannot be opened.
+func pickFailure(err error) string {
+	return fmt.Sprintf("Could not open the folder picker: %s.", failureReason(err))
+}
+
+// sameDir reports whether a and b name the same folder, as Windows compares names: without
+// letter case, and with a final backslash or a "." making no difference.
+func sameDir(a, b string) bool {
+	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+}
+
+// storedDrivesDir is the drivesDir to save for the chosen folder: "" when it is the default
+// folder def, so the setting follows the default if it moves.
+func storedDrivesDir(chosen, def string) string {
+	if def != "" && sameDir(chosen, def) {
+		return ""
 	}
-	reason := strings.TrimSuffix(winReason(err).Error(), ".") // Windows texts end in a full stop already
-	return fmt.Sprintf("Could not change the start with Windows setting: %s.", reason)
+	return chosen
+}
+
+// drivesTray is what the drives folder lines need: the folder (nil: the lines are disabled) and
+// the default folder ("" when it is not known).
+type drivesTray struct {
+	folder *drives.Folder
+	def    string
 }
 
 // runTray shows the icon and blocks until Quit. onQuit runs once, before the icon goes.
-func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper, onQuit func()) {
+func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper, drv drivesTray, onQuit func()) {
 	systray.Run(func() {
 		systray.SetIcon(appicon.ICO)
 		systray.SetTooltip(title)
@@ -153,6 +185,12 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 		startLine := systray.AddMenuItemCheckbox("Start with Windows", "", startOn)
 		site := systray.AddMenuItem("Open ACR Car Lab", "")
 		backups := systray.AddMenuItem("Open the backups folder", "")
+		drivesLine := systray.AddMenuItem("Drives folder…", "")
+		openDrives := systray.AddMenuItem("Open the drives folder", "")
+		if drv.folder == nil {
+			drivesLine.Disable()
+			openDrives.Disable()
+		}
 		copyLines := systray.AddMenuItem("Copy recent log lines", "")
 		showFile := systray.AddMenuItem("Show the log file in Explorer", "")
 		quit := systray.AddMenuItem("Quit", "")
@@ -162,6 +200,10 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 		window := &keepwindow.Window{Title: title, Icon: appicon.ICO, Log: lg.Printf}
 		kept := make(chan int)
 		minutes := keep.set.KeepMinutes
+
+		// The same for the drives folder: the picker's goroutine hands the chosen folder to the loop.
+		picker := &folderPicker{show: pickFolder}
+		chosen := make(chan string)
 
 		go func() {
 			tick := time.NewTicker(2 * time.Second)
@@ -226,6 +268,46 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 				case <-backups.ClickedCh:
 					os.MkdirAll(backupDir, 0o755)
 					open(backupDir)
+				case <-drivesLine.ClickedCh:
+					if drv.folder == nil {
+						break
+					}
+					picker.pick("Choose the drives folder", drv.folder.Dir(), func(dir string, ok bool, err error) {
+						if err != nil {
+							lg.Printf("drives folder: could not open the picker: %v", err)
+							showFailure(lg, pickFailure(err)) // on the picker's goroutine: the menu keeps working
+							return
+						}
+						if ok {
+							select {
+							case chosen <- dir:
+							case <-ctx.Done():
+							}
+						}
+					})
+				case dir := <-chosen:
+					old := drv.folder.Dir()
+					if sameDir(dir, old) {
+						break
+					}
+					drv.folder.SetDir(dir)
+					lg.Printf("drives folder: %s -> %s", old, dir)
+					if err := drv.folder.Make(); err != nil {
+						lg.Printf("drives folder: could not make it: %v", err)
+					}
+					keep.set.DrivesDir = storedDrivesDir(dir, drv.def)
+					if err := settings.Save(keep.dir, keep.set); err != nil {
+						lg.Printf("settings: could not save: %v", err)
+						go showFailure(lg, drivesSaveFailure(err))
+					}
+				case <-openDrives.ClickedCh:
+					if drv.folder == nil {
+						break
+					}
+					if err := drv.folder.Make(); err != nil {
+						lg.Printf("drives folder: could not make it: %v", err)
+					}
+					open(drv.folder.Dir())
 				case <-copyLines.ClickedCh:
 					go copyLog(lg) // its message box waits for OK; the menu keeps working
 				case <-showFile.ClickedCh:

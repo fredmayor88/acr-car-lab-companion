@@ -17,6 +17,7 @@ import (
 
 	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/bridge"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/drives"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/settings"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
@@ -76,6 +77,28 @@ func main() {
 	lg.Printf("save folder: %s", saveDir)
 	lg.Printf("backups folder: %s", backupDir)
 
+	// The drives folder: the setting, else the default. Without either, saving and opening drives
+	// is off. A folder that cannot be made is a log line: Save and "Open the drives folder" try again.
+	defDrives, err := game.DefaultDrivesDir() // "" on error
+	if err != nil {
+		lg.Printf("drives folder: the default folder is not known: %v", err)
+	}
+	var folder *drives.Folder
+	switch {
+	case set.DrivesDir != "":
+		folder = drives.New(set.DrivesDir)
+	case defDrives != "":
+		folder = drives.New(defDrives)
+	}
+	if folder != nil {
+		if err := folder.Make(); err != nil {
+			lg.Printf("drives folder: could not make it: %v", err)
+		}
+		lg.Printf("drives folder: %s", folder.Dir())
+	} else {
+		lg.Printf("drives folder: none; saving and opening drives is off")
+	}
+
 	ctx, stop := context.WithCancel(context.Background())
 	rec := telemetry.New(telemetry.Config{GameRunning: game.Running, Log: lg.Printf, KeepMinutes: set.KeepMinutes})
 	go rec.Run(ctx)
@@ -88,13 +111,14 @@ func main() {
 		GameRunning: game.Running,
 		Log:         lg.Printf,
 		Telemetry:   rec,
+		Drives:      folder,
 	})
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	go server.Serve(ln)
 
 	playStartSound(lg) // only here: not for --help, a second start or a failure
 
-	runTray(ctx, backupDir, lg, keeper{rec: rec, dir: appDir, set: set}, func() {
+	runTray(ctx, backupDir, lg, keeper{rec: rec, dir: appDir, set: set}, drivesTray{folder: folder, def: defDrives}, func() {
 		stop()
 		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

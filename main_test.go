@@ -160,6 +160,107 @@ func TestStartFailureText(t *testing.T) {
 	}
 }
 
+func TestDrivesSaveFailureText(t *testing.T) {
+	got := drivesSaveFailure(errors.New("the disk is full."))
+	want := "Could not save the setting: the disk is full. The program uses the new drives folder until it is closed."
+	if got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+	denied := strings.TrimSuffix(windows.ERROR_ACCESS_DENIED.Error(), ".")
+	link := &os.LinkError{Op: "rename", Old: `C:\X\.settings-1.tmp`, New: `C:\X\settings.json`, Err: windows.ERROR_ACCESS_DENIED}
+	want = "Could not save the setting: " + denied + ". The program uses the new drives folder until it is closed."
+	if got := drivesSaveFailure(fmt.Errorf("save: %w", link)); got != want {
+		t.Fatalf("wrapped:\ngot  %q\nwant %q", got, want)
+	}
+}
+
+func TestPickFailureText(t *testing.T) {
+	got := pickFailure(fmt.Errorf("show the folder picker: %w", windows.Errno(0)))
+	if want := "Could not open the folder picker: unknown error."; got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestSameDir(t *testing.T) {
+	cases := []struct {
+		a, b string
+		same bool
+	}{
+		{`C:\D\Drives`, `C:\D\Drives`, true},
+		{`C:\D\Drives`, `c:\d\drives`, true},
+		{`C:\D\Drives\`, `C:\D\Drives`, true},
+		{`C:\D\.\Drives`, `C:\D\Drives`, true},
+		{`C:\D\Drives`, `C:\D\Drives2`, false},
+		{`C:\D\Drives`, `D:\D\Drives`, false},
+	}
+	for _, c := range cases {
+		if got := sameDir(c.a, c.b); got != c.same {
+			t.Errorf("sameDir(%q, %q) = %v; want %v", c.a, c.b, got, c.same)
+		}
+	}
+}
+
+// The setting is empty when the chosen folder is the default one, so a later change of the
+// default (Documents moved to OneDrive, for example) is followed.
+func TestStoredDrivesDir(t *testing.T) {
+	def := `C:\U\Documents\ACR Car Lab\Drives`
+	cases := []struct{ chosen, def, want string }{
+		{def, def, ""},
+		{`c:\u\documents\acr car lab\drives\`, def, ""},
+		{`E:\Drives`, def, `E:\Drives`},
+		{`E:\Drives`, "", `E:\Drives`}, // the default is not known
+	}
+	for _, c := range cases {
+		if got := storedDrivesDir(c.chosen, c.def); got != c.want {
+			t.Errorf("storedDrivesDir(%q, %q) = %q; want %q", c.chosen, c.def, got, c.want)
+		}
+	}
+}
+
+// A second pick while the picker is open does nothing; once the first has ended, a pick shows
+// the picker again.
+func TestFolderPickerOneAtATime(t *testing.T) {
+	shown := make(chan [2]string, 2)
+	release := make(chan struct{})
+	p := &folderPicker{show: func(title, start string) (string, bool, error) {
+		shown <- [2]string{title, start}
+		<-release
+		return `E:\Drives`, true, nil
+	}}
+	type result struct {
+		dir string
+		ok  bool
+		err error
+	}
+	done := make(chan result, 2)
+	report := func(dir string, ok bool, err error) { done <- result{dir, ok, err} }
+
+	p.pick("Choose the drives folder", `C:\D`, report)
+	if got := <-shown; got != [2]string{"Choose the drives folder", `C:\D`} {
+		t.Fatalf("shown with %q", got)
+	}
+	p.pick("Choose the drives folder", `C:\D`, report) // while open: nothing
+	close(release)
+	if r := <-done; r.dir != `E:\Drives` || !r.ok || r.err != nil {
+		t.Fatalf("first: got %+v", r)
+	}
+	select {
+	case got := <-shown:
+		t.Fatalf("the second pick showed a picker: %q", got)
+	case r := <-done:
+		t.Fatalf("the second pick gave a result: %+v", r)
+	default:
+	}
+
+	p.pick("Choose the drives folder", `E:\Drives`, report)
+	if got := <-shown; got[1] != `E:\Drives` {
+		t.Fatalf("after the first ended: shown with %q", got)
+	}
+	if r := <-done; !r.ok {
+		t.Fatalf("again: got %+v", r)
+	}
+}
+
 func TestWinReason(t *testing.T) {
 	if got := winReason(windows.Errno(0)).Error(); got != "unknown error" {
 		t.Fatalf("Errno(0): got %q", got)
