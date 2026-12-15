@@ -117,7 +117,7 @@ Click the icon to see:
 
 ## Languages
 
-The app is in English, Spanish, Japanese, French, German, Italian and Simplified Chinese. It starts in the language of Windows, or in English when Windows uses another language. To choose one yourself, right-click the icon and open **Language**; **System default** goes back to the language of Windows. The log file is always in English.
+The app is in English, Spanish, Japanese, French, German, Italian and Simplified Chinese. It starts in the language of Windows, or in English when Windows uses another language. To choose one yourself, right-click the icon and open **Language**; **System default** goes back to the language of Windows. The log file is in English, except for error texts that come from Windows.
 
 ## If something goes wrong
 

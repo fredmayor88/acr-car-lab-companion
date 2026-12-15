@@ -37,7 +37,7 @@ func messageBox(text string, failure bool) {
 }
 
 // showFailure shows what say gives in a warning box, in the program's language, and writes it to
-// the log, which is always in English.
+// the log, whose own texts are always in English.
 func showFailure(lg *applog.Log, say func(t lang.Texts) string) {
 	lg.Printf("failed: %s", say(lang.English))
 	messageBox(say(texts()), true)

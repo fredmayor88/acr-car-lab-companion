@@ -33,7 +33,7 @@ func main() {
 	lg := applog.Open(appDir, time.Now, hidden())
 	defer lg.Close()
 	// First of all, for the language of every text below; what is wrong with the file is logged
-	// after the started line.
+	// just before the started line.
 	set, setErr := settings.Load(appDir)
 	setTexts(set.Language)
 

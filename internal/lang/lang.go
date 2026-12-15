@@ -48,7 +48,8 @@ type Texts struct {
 	LogCopied      string
 	Help           string
 
-	// Warning boxes. A reason is Windows' own text, without its final full stop.
+	// Warning boxes. A reason is the error's own text: Windows' (in the language Windows gives it), or
+	// in a few rare cases the program's, in English.
 	UnrecognizedOne  string // the option
 	UnrecognizedMore string // the options
 	NotStarted       string // the reason

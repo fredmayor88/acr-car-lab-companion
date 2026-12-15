@@ -267,7 +267,7 @@ func TestTextsWithValuesInEveryLanguage(t *testing.T) {
 			{unrecognized(x, []string{"--nope"}), []string{"--nope", "--help"}},
 			{unrecognized(x, []string{"--nope", "--other"}), []string{"--nope --other", "--help"}},
 			{helpText(x, "0.2.0"), []string{title + " 0.2.0\n\n", "--dev", "--help"}},
-			{fmt.Sprintf(x.AlreadyRunning, title), []string{title, "(^)"}},
+			{fmt.Sprintf(x.AlreadyRunning, title), []string{title, "^"}},
 			{fmt.Sprintf(x.PortsInUse, title, 1, 2, 3), []string{title, "1", "2", "3"}},
 			{fmt.Sprintf(x.NotCopied, "full", `C:\X.log`), []string{"full", `C:\X.log`}},
 			{fmt.Sprintf(x.NoExplorer, "full", `C:\X.log`), []string{"full", `C:\X.log`}},

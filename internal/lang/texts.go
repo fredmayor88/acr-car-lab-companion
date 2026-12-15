@@ -102,7 +102,7 @@ var japanese = Texts{
 	GameRunning:   "ゲーム：起動中",
 	GameClosed:    "ゲーム：停止中",
 	DrivingKept:   "走行の保持：%d分…",
-	StartWithWin:  "Windowsの起動時に開始",
+	StartWithWin:  "Windowsの起動時に自動で起動",
 	Language:      "言語",
 	SystemDefault: "システムの既定",
 	OpenSite:      "ACR Car Labを開く",
@@ -140,7 +140,7 @@ var japanese = Texts{
 	MinutesNotSaved:  "設定を保存できませんでした：%s。プログラムを終了するまでは、%d分間の走行を保持します。",
 	RunsNotSaved:     "設定を保存できませんでした：%s。プログラムを終了するまでは、新しい走行フォルダーを使います。",
 	LanguageNotSaved: "設定を保存できませんでした：%s。プログラムを終了するまでは、新しい言語を使います。",
-	StartNotChanged:  "Windowsの起動時に開始する設定を変更できませんでした：%s。",
+	StartNotChanged:  "Windowsの起動時に自動で起動する設定を変更できませんでした：%s。",
 	PickerNotOpened:  "フォルダーの選択画面を開けませんでした：%s。",
 	RunsNotOpened:    "走行フォルダーを開けませんでした：%s。",
 }
@@ -155,7 +155,7 @@ var french = Texts{
 	Language:      "Langue",
 	SystemDefault: "Langue du système",
 	OpenSite:      "Ouvrir ACR Car Lab",
-	OpenBackups:   "Ouvrir le dossier des sauvegardes",
+	OpenBackups:   "Ouvrir le dossier des copies de sauvegarde",
 	SelectRuns:    "Choisir le dossier des passages…",
 	OpenRuns:      "Ouvrir le dossier des passages",
 	CopyLog:       "Copier les dernières lignes du journal",
@@ -182,7 +182,7 @@ var french = Texts{
 	UnrecognizedMore: "Options non reconnues : %s. Lancez acr-car-lab-companion.exe --help pour voir les options possibles.",
 	NotStarted:       "Impossible de démarrer : %s",
 	NoSaveFolder:     "Le dossier de sauvegarde du jeu est introuvable : %s",
-	NoBackupsFolder:  "Le dossier des sauvegardes est introuvable : %s",
+	NoBackupsFolder:  "Le dossier des copies de sauvegarde est introuvable : %s",
 	PortsInUse:       "%s n'a pas pu démarrer : les ports %d, %d et %d sont tous utilisés.",
 	NotCopied:        "Impossible de copier le journal : %s. Le fichier journal est %s.",
 	NoExplorer:       "Impossible d'ouvrir l'Explorateur : %s. Le fichier journal est %s.",
@@ -203,9 +203,9 @@ var german = Texts{
 	Language:      "Sprache",
 	SystemDefault: "Systemsprache",
 	OpenSite:      "ACR Car Lab öffnen",
-	OpenBackups:   "Ordner mit den Sicherungen öffnen",
-	SelectRuns:    "Ordner für Fahrten auswählen…",
-	OpenRuns:      "Ordner mit den Fahrten öffnen",
+	OpenBackups:   "Sicherungsordner öffnen",
+	SelectRuns:    "Fahrtenordner auswählen…",
+	OpenRuns:      "Fahrtenordner öffnen",
 	CopyLog:       "Letzte Protokollzeilen kopieren",
 	ShowLog:       "Protokolldatei im Explorer anzeigen",
 	Quit:          "Beenden",
@@ -216,7 +216,7 @@ var german = Texts{
 	OK:        "OK",
 	Cancel:    "Abbrechen",
 
-	ChooseRuns: "Wähle den Ordner für die Fahrten",
+	ChooseRuns: "Wähle den Fahrtenordner",
 
 	AlreadyRunning: "%s läuft bereits. Das Symbol ist neben der Uhr. Wenn du es nicht siehst, klicke auf den kleinen Pfeil (^) neben der Uhr.",
 	LogCopied:      "Die letzten Protokollzeilen sind kopiert. Füge sie in deine Nachricht ein.",
@@ -230,16 +230,16 @@ var german = Texts{
 	UnrecognizedMore: "Unbekannte Optionen: %s. Starte acr-car-lab-companion.exe --help, um die möglichen Optionen zu sehen.",
 	NotStarted:       "Start nicht möglich: %s",
 	NoSaveFolder:     "Der Speicherordner des Spiels wurde nicht gefunden: %s",
-	NoBackupsFolder:  "Der Ordner für die Sicherungen wurde nicht gefunden: %s",
+	NoBackupsFolder:  "Der Sicherungsordner wurde nicht gefunden: %s",
 	PortsInUse:       "%s konnte nicht starten: Die Ports %d, %d und %d sind alle belegt.",
 	NotCopied:        "Das Protokoll konnte nicht kopiert werden: %s. Die Protokolldatei ist %s.",
 	NoExplorer:       "Der Explorer konnte nicht geöffnet werden: %s. Die Protokolldatei ist %s.",
 	MinutesNotSaved:  "Die Einstellung konnte nicht gespeichert werden: %s. Das Programm behält %d Minuten Fahrzeit, bis es geschlossen wird.",
-	RunsNotSaved:     "Die Einstellung konnte nicht gespeichert werden: %s. Das Programm verwendet den neuen Ordner für Fahrten, bis es geschlossen wird.",
+	RunsNotSaved:     "Die Einstellung konnte nicht gespeichert werden: %s. Das Programm verwendet den neuen Fahrtenordner, bis es geschlossen wird.",
 	LanguageNotSaved: "Die Einstellung konnte nicht gespeichert werden: %s. Das Programm verwendet die neue Sprache, bis es geschlossen wird.",
 	StartNotChanged:  "Die Einstellung zum Start mit Windows konnte nicht geändert werden: %s.",
 	PickerNotOpened:  "Das Fenster zur Ordnerauswahl konnte nicht geöffnet werden: %s.",
-	RunsNotOpened:    "Der Ordner mit den Fahrten konnte nicht geöffnet werden: %s.",
+	RunsNotOpened:    "Der Fahrtenordner konnte nicht geöffnet werden: %s.",
 }
 
 var italian = Texts{
@@ -314,7 +314,7 @@ var chinese = Texts{
 
 	ChooseRuns: "选择行驶文件夹",
 
-	AlreadyRunning: "%s 已在运行。它的图标在时钟旁边。如果看不到，请点击时钟旁边的小箭头 (^)。",
+	AlreadyRunning: "%s 已在运行。它的图标在时钟旁边。如果看不到，请点击时钟旁边的小箭头（^）。",
 	LogCopied:      "已复制最近的日志。请将其粘贴到你的消息中。",
 	Help: "用法：acr-car-lab-companion.exe [选项]\n" +
 		"\n" +
