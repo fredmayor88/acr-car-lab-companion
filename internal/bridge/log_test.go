@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/drives"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/runs"
 )
 
 const site = "origin=" + SiteOrigin + " host=127.0.0.1:48620"
@@ -161,20 +161,20 @@ func TestNilLogDoesNotPanic(t *testing.T) {
 	}
 }
 
-// The bridge logs the requested drive name as sent; the app's log writer, given the home
+// The bridge logs the requested run file name as sent; the app's log writer, given the home
 // folder to hide (as main.go does), puts its placeholder in place of the folder.
-func TestLogHidesHomeFolderInDriveName(t *testing.T) {
+func TestLogHidesHomeFolderInRunName(t *testing.T) {
 	home := `C:\Users\someone`
 	lg := applog.Open(t.TempDir(), func() time.Time { return time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC) },
 		map[string]string{home: "%USERPROFILE%", "C:/Users/someone": "%USERPROFILE%"})
 	defer lg.Close()
 	h := NewHandler(Config{
-		Store: newStore(t), Drives: drives.New(t.TempDir()), Version: "0.1.0", Port: 48620,
+		Store: newStore(t), Runs: runs.New(t.TempDir()), Version: "0.1.0", Port: 48620,
 		GameRunning: func() (bool, error) { return false, nil },
 		Log:         lg.Printf,
 	})
 	for _, name := range []string{home + `\x.acrdrive`, `c:/users/SOMEONE/y.acrdrive`} {
-		r := httptest.NewRequest("GET", driveURL(name), nil)
+		r := httptest.NewRequest("GET", runURL(name), nil)
 		r.Host = "127.0.0.1:48620"
 		r.Header.Set("Origin", SiteOrigin)
 		w := httptest.NewRecorder()
@@ -184,8 +184,8 @@ func TestLogHidesHomeFolderInDriveName(t *testing.T) {
 		}
 	}
 	got := lg.Recent(10)
-	want := "2026-12-15 10:00:00 GET /v1/drives/file " + site + ` -> 400 name=%USERPROFILE%\x.acrdrive error=bad-name` + "\n" +
-		"2026-12-15 10:00:00 GET /v1/drives/file " + site + " -> 400 name=%USERPROFILE%/y.acrdrive error=bad-name\n"
+	want := "2026-12-15 10:00:00 GET /v1/runs/file " + site + ` -> 400 name=%USERPROFILE%\x.acrdrive error=bad-name` + "\n" +
+		"2026-12-15 10:00:00 GET /v1/runs/file " + site + " -> 400 name=%USERPROFILE%/y.acrdrive error=bad-name\n"
 	if got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}

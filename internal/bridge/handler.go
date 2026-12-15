@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/drives"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/runs"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
 
@@ -34,14 +34,14 @@ type Config struct {
 	Dev         bool
 	GameRunning func() (bool, error)
 	// Log, if set, gets one line per request, when the answer is sent. It never gets file
-	// contents, an ETag or the drives folder's path; it gets a drive file's name.
+	// contents, an ETag or the runs folder's path; it gets a run file's name.
 	Log func(format string, args ...any)
 	// Telemetry is where the recorded packets come from. nil: /v1/telemetry and
 	// /v1/telemetry/records answer 404 not-found, as an app without the feature.
 	Telemetry TelemetrySource
-	// Drives is the drives folder. nil: /v1/drives and /v1/drives/file answer 404 not-found and
-	// /v1/status has no drives entry, as an app without the feature.
-	Drives *drives.Folder
+	// Runs is the runs folder. nil: /v1/runs and /v1/runs/file answer 404 not-found and
+	// /v1/status has no runs entry, as an app without the feature.
+	Runs *runs.Folder
 }
 
 // TelemetrySource is what the telemetry paths need from the recorder.
@@ -187,18 +187,18 @@ func (h *handler) route(w http.ResponseWriter, r *http.Request) {
 		} else {
 			h.telemetryRecords(w, r)
 		}
-	case "/v1/drives", "/v1/drives/file":
-		if h.cfg.Drives == nil {
+	case "/v1/runs", "/v1/runs/file":
+		if h.cfg.Runs == nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not-found"})
 			return
 		}
 		switch {
-		case r.URL.Path == "/v1/drives" && r.Method == http.MethodGet:
-			h.listDrives(w)
-		case r.URL.Path == "/v1/drives/file" && r.Method == http.MethodGet:
-			h.getDrive(w, r)
-		case r.URL.Path == "/v1/drives/file" && r.Method == http.MethodPut:
-			h.putDrive(w, r)
+		case r.URL.Path == "/v1/runs" && r.Method == http.MethodGet:
+			h.listRuns(w)
+		case r.URL.Path == "/v1/runs/file" && r.Method == http.MethodGet:
+			h.getRun(w, r)
+		case r.URL.Path == "/v1/runs/file" && r.Method == http.MethodPut:
+			h.putRun(w, r)
 		default:
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method-not-allowed"})
 		}
@@ -263,8 +263,8 @@ func (h *handler) status(w http.ResponseWriter) {
 		"game":     map[string]any{"running": running},
 		"save":     save,
 	}
-	if h.cfg.Drives != nil {
-		out["drives"] = map[string]any{"dir": h.cfg.Drives.Dir()}
+	if h.cfg.Runs != nil {
+		out["runs"] = map[string]any{"dir": h.cfg.Runs.Dir()}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -385,10 +385,10 @@ func (h *handler) telemetryRecords(w http.ResponseWriter, r *http.Request) {
 	note(w, " bytes=%d", len(data))
 }
 
-func (h *handler) listDrives(w http.ResponseWriter) {
-	files, err := h.cfg.Drives.List()
+func (h *handler) listRuns(w http.ResponseWriter) {
+	files, err := h.cfg.Runs.List()
 	if err != nil {
-		writeDriveError(w, err)
+		writeRunError(w, err)
 		return
 	}
 	list := make([]map[string]any, 0, len(files))
@@ -400,17 +400,17 @@ func (h *handler) listDrives(w http.ResponseWriter) {
 		})
 	}
 	note(w, " files=%d", len(list))
-	writeJSON(w, http.StatusOK, map[string]any{"dir": h.cfg.Drives.Dir(), "files": list})
+	writeJSON(w, http.StatusOK, map[string]any{"dir": h.cfg.Runs.Dir(), "files": list})
 }
 
-// getDrive streams one drive file. The name is only judged by the drives package; the log
+// getRun streams one run file. The name is only judged by the runs package; the log
 // line gets it as asked for, cleaned.
-func (h *handler) getDrive(w http.ResponseWriter, r *http.Request) {
+func (h *handler) getRun(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("name")
 	note(w, " name=%s", clean(name))
-	f, size, err := h.cfg.Drives.Open(name)
+	f, size, err := h.cfg.Runs.Open(name)
 	if err != nil {
-		writeDriveError(w, err)
+		writeRunError(w, err)
 		return
 	}
 	defer f.Close()
@@ -433,20 +433,20 @@ func (c *countReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// putDrive writes the body to a new drive file; it never replaces one. The body is streamed.
+// putRun writes the body to a new run file; it never replaces one. The body is streamed.
 // The log line gets the name asked for and, when the file was saved under another one, that
 // name too, both cleaned.
-func (h *handler) putDrive(w http.ResponseWriter, r *http.Request) {
-	limit := h.cfg.Drives.Max
+func (h *handler) putRun(w http.ResponseWriter, r *http.Request) {
+	limit := h.cfg.Runs.Max
 	if limit <= 0 {
-		limit = drives.MaxBytes
+		limit = runs.MaxBytes
 	}
 	body := &countReader{r: http.MaxBytesReader(unwrapped(w), r.Body, limit+1)}
 	asked := r.URL.Query().Get("name")
 	note(w, " name=%s", clean(asked))
-	name, path, err := h.cfg.Drives.Create(asked, body)
+	name, path, err := h.cfg.Runs.Create(asked, body)
 	if err != nil {
-		writeDriveError(w, err)
+		writeRunError(w, err)
 		return
 	}
 	if name != asked {
@@ -456,17 +456,17 @@ func (h *handler) putDrive(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"name": name, "path": path})
 }
 
-// writeDriveError answers a drives failure. The reason goes to the page only: an OS error
-// carries the file's path, which holds the drives folder's path, and the log never holds that.
-func writeDriveError(w http.ResponseWriter, err error) {
+// writeRunError answers a failure of the runs folder. The reason goes to the page only: an OS error
+// carries the file's path, which holds the runs folder's path, and the log never holds that.
+func writeRunError(w http.ResponseWriter, err error) {
 	var tooBig *http.MaxBytesError
 	switch {
-	case errors.Is(err, drives.ErrBadName):
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": drives.ErrBadName.Error()})
-	case errors.Is(err, drives.ErrNoFile):
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": drives.ErrNoFile.Error()})
-	case errors.Is(err, drives.ErrTooLarge) || errors.As(err, &tooBig):
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": drives.ErrTooLarge.Error()})
+	case errors.Is(err, runs.ErrBadName):
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": runs.ErrBadName.Error()})
+	case errors.Is(err, runs.ErrNoFile):
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": runs.ErrNoFile.Error()})
+	case errors.Is(err, runs.ErrTooLarge) || errors.As(err, &tooBig):
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": runs.ErrTooLarge.Error()})
 	default:
 		note(w, " error=failed")
 		w.Header().Set("Content-Type", "application/json")

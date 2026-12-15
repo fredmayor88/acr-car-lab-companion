@@ -18,9 +18,9 @@ import (
 	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/autostart"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/bridge"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/drives"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/keepwindow"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/runs"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/settings"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
@@ -126,9 +126,9 @@ func saveFailure(err error, minutes int) string {
 	return fmt.Sprintf("Could not save the setting: %s. The program keeps %d minutes of driving until it is closed.", failureReason(err), minutes)
 }
 
-// drivesSaveFailure is the text shown when the drives folder setting cannot be saved.
-func drivesSaveFailure(err error) string {
-	return fmt.Sprintf("Could not save the setting: %s. The program uses the new drives folder until it is closed.", failureReason(err))
+// runsSaveFailure is the text shown when the runs folder setting cannot be saved.
+func runsSaveFailure(err error) string {
+	return fmt.Sprintf("Could not save the setting: %s. The program uses the new runs folder until it is closed.", failureReason(err))
 }
 
 // startFailure is the text shown when the start with Windows setting cannot be changed or read.
@@ -160,9 +160,9 @@ func pickFailure(err error) string {
 	return fmt.Sprintf("Could not open the folder picker: %s.", failureReason(err))
 }
 
-// openDrivesFailure is the text shown when the drives folder cannot be made to open it.
-func openDrivesFailure(err error) string {
-	return fmt.Sprintf("Could not open the drives folder: %s.", failureReason(err))
+// openRunsFailure is the text shown when the runs folder cannot be made to open it.
+func openRunsFailure(err error) string {
+	return fmt.Sprintf("Could not open the runs folder: %s.", failureReason(err))
 }
 
 // sameDir reports whether a and b name the same folder, as Windows compares names: without
@@ -171,24 +171,24 @@ func sameDir(a, b string) bool {
 	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
 
-// storedDrivesDir is the drivesDir to save for the chosen folder: "" when it is the default
+// storedRunsDir is the runsDir to save for the chosen folder: "" when it is the default
 // folder def, so the setting follows the default if it moves.
-func storedDrivesDir(chosen, def string) string {
+func storedRunsDir(chosen, def string) string {
 	if def != "" && sameDir(chosen, def) {
 		return ""
 	}
 	return chosen
 }
 
-// drivesTray is what the drives folder lines need: the folder (nil: the lines are disabled) and
+// runsTray is what the runs folder lines need: the folder (nil: the lines are disabled) and
 // the default folder ("" when it is not known).
-type drivesTray struct {
-	folder *drives.Folder
+type runsTray struct {
+	folder *runs.Folder
 	def    string
 }
 
 // runTray shows the icon and blocks until Quit. onQuit runs once, before the icon goes.
-func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper, drv drivesTray, onQuit func()) {
+func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper, rt runsTray, onQuit func()) {
 	systray.Run(func() {
 		systray.SetIcon(appicon.ICO)
 		systray.SetTooltip(title)
@@ -210,11 +210,11 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 		startLine := systray.AddMenuItemCheckbox("Start with Windows", "", startOn)
 		site := systray.AddMenuItem("Open ACR Car Lab", "")
 		backups := systray.AddMenuItem("Open the backups folder", "")
-		drivesLine := systray.AddMenuItem("Select drives folder…", "")
-		openDrives := systray.AddMenuItem("Open the drives folder", "")
-		if drv.folder == nil {
-			drivesLine.Disable()
-			openDrives.Disable()
+		runsLine := systray.AddMenuItem("Select runs folder…", "")
+		openRuns := systray.AddMenuItem("Open the runs folder", "")
+		if rt.folder == nil {
+			runsLine.Disable()
+			openRuns.Disable()
 		}
 		copyLines := systray.AddMenuItem("Copy recent log lines", "")
 		showFile := systray.AddMenuItem("Show the log file in Explorer", "")
@@ -226,7 +226,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 		kept := make(chan int)
 		minutes := keep.set.KeepMinutes
 
-		// The same for the drives folder: the picker's goroutine hands the chosen folder to the loop.
+		// The same for the runs folder: the picker's goroutine hands the chosen folder to the loop.
 		picker := &folderPicker{show: pickFolder}
 		chosen := make(chan string)
 
@@ -309,13 +309,13 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 				case <-backups.ClickedCh:
 					os.MkdirAll(backupDir, 0o755)
 					open(backupDir)
-				case <-drivesLine.ClickedCh:
-					if drv.folder == nil {
+				case <-runsLine.ClickedCh:
+					if rt.folder == nil {
 						break
 					}
-					picker.pick("Choose the drives folder", drv.folder.Dir(), func(dir string, ok bool, err error) {
+					picker.pick("Choose the runs folder", rt.folder.Dir(), func(dir string, ok bool, err error) {
 						if err != nil {
-							lg.Printf("drives folder: could not open the picker: %v", err)
+							lg.Printf("runs folder: could not open the picker: %v", err)
 							showFailure(lg, pickFailure(err)) // on the picker's goroutine: the menu keeps working
 							return
 						}
@@ -327,30 +327,30 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 						}
 					})
 				case dir := <-chosen:
-					old := drv.folder.Dir()
+					old := rt.folder.Dir()
 					if sameDir(dir, old) {
 						break
 					}
-					drv.folder.SetDir(dir)
-					lg.Printf("drives folder: changed") // never the path: it can hold the user name
-					if err := drv.folder.Make(); err != nil {
-						lg.Printf("drives folder: could not make it: %s", failureReason(err))
+					rt.folder.SetDir(dir)
+					lg.Printf("runs folder: changed") // never the path: it can hold the user name
+					if err := rt.folder.Make(); err != nil {
+						lg.Printf("runs folder: could not make it: %s", failureReason(err))
 					}
-					keep.set.DrivesDir = storedDrivesDir(dir, drv.def)
+					keep.set.RunsDir = storedRunsDir(dir, rt.def)
 					if err := settings.Save(keep.dir, keep.set); err != nil {
 						lg.Printf("settings: could not save: %v", err)
-						go showFailure(lg, drivesSaveFailure(err))
+						go showFailure(lg, runsSaveFailure(err))
 					}
-				case <-openDrives.ClickedCh:
-					if drv.folder == nil {
+				case <-openRuns.ClickedCh:
+					if rt.folder == nil {
 						break
 					}
-					if err := drv.folder.Make(); err != nil {
-						lg.Printf("drives folder: could not make it: %s", failureReason(err))
-						go showFailure(lg, openDrivesFailure(err)) // the box waits for OK; the menu keeps working
+					if err := rt.folder.Make(); err != nil {
+						lg.Printf("runs folder: could not make it: %s", failureReason(err))
+						go showFailure(lg, openRunsFailure(err)) // the box waits for OK; the menu keeps working
 						break
 					}
-					open(drv.folder.Dir())
+					open(rt.folder.Dir())
 				case <-copyLines.ClickedCh:
 					go copyLog(lg) // its message box waits for OK; the menu keeps working
 				case <-showFile.ClickedCh:

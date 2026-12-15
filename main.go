@@ -17,8 +17,8 @@ import (
 
 	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/bridge"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/drives"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/runs"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/settings"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
@@ -71,36 +71,36 @@ func main() {
 	}
 	set, err := settings.Load(appDir)
 	if err != nil {
-		lg.Printf("settings: %v", err) // the values in use follow: keep= in the started line, then the drives folder
+		lg.Printf("settings: %v", err) // the values in use follow: keep= in the started line, then the runs folder
 	}
 	lg.Printf("started version=%s port=%d dev=%t keep=%dm", version, port, dev, set.KeepMinutes)
 	lg.Printf("save folder: %s", saveDir)
 	lg.Printf("backups folder: %s", backupDir)
 
-	// The drives folder: the setting, else the default. Without either, saving and opening drives
+	// The runs folder: the setting, else the default. Without either, saving and opening runs
 	// is off. Its path is never logged (a folder the player chose can hold the user name). It is
 	// made on its own goroutine, so a network folder that does not answer holds up nothing; a
-	// failure is a log line, and Save and "Open the drives folder" try again.
-	defDrives, err := game.DefaultDrivesDir() // "" on error
+	// failure is a log line, and Save and "Open the runs folder" try again.
+	defRuns, err := game.DefaultRunsDir() // "" on error
 	if err != nil {
-		lg.Printf("drives folder: the default folder is not known: %s", failureReason(err))
+		lg.Printf("runs folder: the default folder is not known: %s", failureReason(err))
 	}
-	var folder *drives.Folder
+	var folder *runs.Folder
 	switch {
-	case set.DrivesDir != "":
-		folder = drives.New(set.DrivesDir)
-	case defDrives != "":
-		folder = drives.New(defDrives)
+	case set.RunsDir != "":
+		folder = runs.New(set.RunsDir)
+	case defRuns != "":
+		folder = runs.New(defRuns)
 	}
 	if folder != nil {
-		lg.Printf("%s", drivesLogLine(set.DrivesDir))
+		lg.Printf("%s", runsLogLine(set.RunsDir))
 		go func() {
 			if err := folder.Make(); err != nil {
-				lg.Printf("drives folder: could not make it: %s", failureReason(err))
+				lg.Printf("runs folder: could not make it: %s", failureReason(err))
 			}
 		}()
 	} else {
-		lg.Printf("drives folder: none; saving and opening drives is off")
+		lg.Printf("runs folder: none; saving and opening runs is off")
 	}
 
 	ctx, stop := context.WithCancel(context.Background())
@@ -115,14 +115,14 @@ func main() {
 		GameRunning: game.Running,
 		Log:         lg.Printf,
 		Telemetry:   rec,
-		Drives:      folder,
+		Runs:        folder,
 	})
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	go server.Serve(ln)
 
 	playStartSound(lg) // only here: not for --help, a second start or a failure
 
-	runTray(ctx, backupDir, lg, keeper{rec: rec, dir: appDir, set: set}, drivesTray{folder: folder, def: defDrives}, func() {
+	runTray(ctx, backupDir, lg, keeper{rec: rec, dir: appDir, set: set}, runsTray{folder: folder, def: defRuns}, func() {
 		stop()
 		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -192,13 +192,13 @@ func hiddenFolders(documents string) map[string]string {
 	return hide
 }
 
-// drivesLogLine is the start's log line for the drives folder, setting being the drivesDir in
+// runsLogLine is the start's log line for the runs folder, setting being the runsDir in
 // use: it says which kind of folder it is, never its path.
-func drivesLogLine(setting string) string {
+func runsLogLine(setting string) string {
 	if setting == "" {
-		return "drives folder: default"
+		return "runs folder: default"
 	}
-	return "drives folder: chosen in the tray"
+	return "runs folder: chosen in the tray"
 }
 
 // fail shows and logs text, then exits with code.

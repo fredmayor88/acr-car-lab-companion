@@ -58,14 +58,14 @@ func DocumentsDir() (string, error) {
 	return windows.KnownFolderPath(windows.FOLDERID_Documents, documentsFlags)
 }
 
-// DefaultDrivesDir is the drives folder when the player has not chosen one: ACR Car Lab\Drives in
+// DefaultRunsDir is the runs folder when the player has not chosen one: ACR Car Lab\Runs in
 // the user's Documents folder. It does not make the folder.
-func DefaultDrivesDir() (string, error) {
+func DefaultRunsDir() (string, error) {
 	docs, err := DocumentsDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(docs, "ACR Car Lab", "Drives"), nil
+	return filepath.Join(docs, "ACR Car Lab", "Runs"), nil
 }
 
 // Running reports whether a process named acr.exe exists, in any letter case.

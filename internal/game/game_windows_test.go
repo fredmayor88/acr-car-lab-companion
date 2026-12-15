@@ -27,22 +27,22 @@ func TestProcessNamedMissing(t *testing.T) {
 }
 
 // Only the returned text is checked: nothing is made in the Documents folder.
-func TestDefaultDrivesDir(t *testing.T) {
-	dir, err := DefaultDrivesDir()
+func TestDefaultRunsDir(t *testing.T) {
+	dir, err := DefaultRunsDir()
 	if err != nil {
-		t.Fatalf("DefaultDrivesDir: %v", err)
+		t.Fatalf("DefaultRunsDir: %v", err)
 	}
-	if !filepath.IsAbs(dir) || !strings.HasSuffix(dir, `\ACR Car Lab\Drives`) {
-		t.Fatalf("DefaultDrivesDir = %q; want an absolute path ending in \\ACR Car Lab\\Drives", dir)
+	if !filepath.IsAbs(dir) || !strings.HasSuffix(dir, `\ACR Car Lab\Runs`) {
+		t.Fatalf("DefaultRunsDir = %q; want an absolute path ending in \\ACR Car Lab\\Runs", dir)
 	}
 	docs, err := DocumentsDir()
-	if err != nil || dir != filepath.Join(docs, "ACR Car Lab", "Drives") {
-		t.Fatalf("DocumentsDir = %q, %v; DefaultDrivesDir = %q", docs, err, dir)
+	if err != nil || dir != filepath.Join(docs, "ACR Car Lab", "Runs") {
+		t.Fatalf("DocumentsDir = %q, %v; DefaultRunsDir = %q", docs, err, dir)
 	}
 }
 
 // The Documents folder is asked for without the check that it exists: a folder that is not
-// reachable at start must not turn the drives folder off for the session.
+// reachable at start must not turn the runs folder off for the session.
 func TestDocumentsFlags(t *testing.T) {
 	if documentsFlags&windows.KF_FLAG_DONT_VERIFY == 0 {
 		t.Fatalf("documentsFlags = %#x; want KF_FLAG_DONT_VERIFY in it", documentsFlags)

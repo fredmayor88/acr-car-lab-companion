@@ -20,8 +20,8 @@ const FileName = "settings.json"
 
 // Settings is what the file holds.
 type Settings struct {
-	KeepMinutes int    `json:"keepMinutes"`         // minutes of driving kept, 15 to 60
-	DrivesDir   string `json:"drivesDir,omitempty"` // the drives folder; empty = the default folder
+	KeepMinutes int    `json:"keepMinutes"`       // minutes of driving kept, 15 to 60
+	RunsDir     string `json:"runsDir,omitempty"` // the runs folder; empty = the default folder
 }
 
 // Defaults are the settings when the file does not exist or cannot be used.
@@ -32,7 +32,7 @@ func Defaults() Settings {
 // Load reads the settings from dir. Without a file it returns the defaults and no error. A file
 // that cannot be read or parsed gives the defaults and an error that says why. Each key is checked
 // by itself: a keepMinutes that is not a whole number from 15 to 60 (or is missing) gives the
-// default minutes, a drivesDir that is not an absolute path (or not a string) gives "". The other
+// default minutes, a runsDir that is not an absolute path (or not a string) gives "". The other
 // key keeps its value, and the error names every key that was not usable, joined with "; ". Keys
 // other than these two are ignored.
 func Load(dir string) (Settings, error) {
@@ -57,16 +57,16 @@ func Load(dir string) (Settings, error) {
 	} else {
 		s.KeepMinutes = minutes
 	}
-	if raw, ok := keys["drivesDir"]; ok {
+	if raw, ok := keys["runsDir"]; ok {
 		var d *string
 		switch {
 		// The value is not in the error: a path can hold the Windows user name.
 		case json.Unmarshal(raw, &d) != nil:
-			problems = append(problems, FileName+": drivesDir is not text")
+			problems = append(problems, FileName+": runsDir is not text")
 		case d != nil && *d != "" && !filepath.IsAbs(*d):
-			problems = append(problems, FileName+": drivesDir is not an absolute path")
+			problems = append(problems, FileName+": runsDir is not an absolute path")
 		case d != nil:
-			s.DrivesDir = *d
+			s.RunsDir = *d
 		}
 	}
 	if len(problems) > 0 {

@@ -105,19 +105,19 @@ func TestHidden(t *testing.T) {
 	}
 }
 
-func TestDrivesLogLine(t *testing.T) {
-	if got := drivesLogLine(""); got != "drives folder: default" {
+func TestRunsLogLine(t *testing.T) {
+	if got := runsLogLine(""); got != "runs folder: default" {
 		t.Fatalf("default: got %q", got)
 	}
-	if got := drivesLogLine(`E:\Name\Drives`); got != "drives folder: chosen in the tray" {
+	if got := runsLogLine(`E:\Name\Runs`); got != "runs folder: chosen in the tray" {
 		t.Fatalf("chosen: got %q", got)
 	}
 }
 
-func TestOpenDrivesFailureText(t *testing.T) {
+func TestOpenRunsFailureText(t *testing.T) {
 	denied := strings.TrimSuffix(windows.ERROR_ACCESS_DENIED.Error(), ".")
-	err := &fs.PathError{Op: "mkdir", Path: `E:\Name\Drives`, Err: windows.ERROR_ACCESS_DENIED}
-	if got, want := openDrivesFailure(err), "Could not open the drives folder: "+denied+"."; got != want {
+	err := &fs.PathError{Op: "mkdir", Path: `E:\Name\Runs`, Err: windows.ERROR_ACCESS_DENIED}
+	if got, want := openRunsFailure(err), "Could not open the runs folder: "+denied+"."; got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 }
@@ -218,16 +218,16 @@ func TestCheckStart(t *testing.T) {
 	}
 }
 
-func TestDrivesSaveFailureText(t *testing.T) {
-	got := drivesSaveFailure(errors.New("the disk is full."))
-	want := "Could not save the setting: the disk is full. The program uses the new drives folder until it is closed."
+func TestRunsSaveFailureText(t *testing.T) {
+	got := runsSaveFailure(errors.New("the disk is full."))
+	want := "Could not save the setting: the disk is full. The program uses the new runs folder until it is closed."
 	if got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 	denied := strings.TrimSuffix(windows.ERROR_ACCESS_DENIED.Error(), ".")
 	link := &os.LinkError{Op: "rename", Old: `C:\X\.settings-1.tmp`, New: `C:\X\settings.json`, Err: windows.ERROR_ACCESS_DENIED}
-	want = "Could not save the setting: " + denied + ". The program uses the new drives folder until it is closed."
-	if got := drivesSaveFailure(fmt.Errorf("save: %w", link)); got != want {
+	want = "Could not save the setting: " + denied + ". The program uses the new runs folder until it is closed."
+	if got := runsSaveFailure(fmt.Errorf("save: %w", link)); got != want {
 		t.Fatalf("wrapped:\ngot  %q\nwant %q", got, want)
 	}
 }
@@ -244,12 +244,12 @@ func TestSameDir(t *testing.T) {
 		a, b string
 		same bool
 	}{
-		{`C:\D\Drives`, `C:\D\Drives`, true},
-		{`C:\D\Drives`, `c:\d\drives`, true},
-		{`C:\D\Drives\`, `C:\D\Drives`, true},
-		{`C:\D\.\Drives`, `C:\D\Drives`, true},
-		{`C:\D\Drives`, `C:\D\Drives2`, false},
-		{`C:\D\Drives`, `D:\D\Drives`, false},
+		{`C:\D\Runs`, `C:\D\Runs`, true},
+		{`C:\D\Runs`, `c:\d\runs`, true},
+		{`C:\D\Runs\`, `C:\D\Runs`, true},
+		{`C:\D\.\Runs`, `C:\D\Runs`, true},
+		{`C:\D\Runs`, `C:\D\Runs2`, false},
+		{`C:\D\Runs`, `D:\D\Runs`, false},
 	}
 	for _, c := range cases {
 		if got := sameDir(c.a, c.b); got != c.same {
@@ -260,17 +260,17 @@ func TestSameDir(t *testing.T) {
 
 // The setting is empty when the chosen folder is the default one, so a later change of the
 // default (Documents moved to OneDrive, for example) is followed.
-func TestStoredDrivesDir(t *testing.T) {
-	def := `C:\U\Documents\ACR Car Lab\Drives`
+func TestStoredRunsDir(t *testing.T) {
+	def := `C:\U\Documents\ACR Car Lab\Runs`
 	cases := []struct{ chosen, def, want string }{
 		{def, def, ""},
-		{`c:\u\documents\acr car lab\drives\`, def, ""},
-		{`E:\Drives`, def, `E:\Drives`},
-		{`E:\Drives`, "", `E:\Drives`}, // the default is not known
+		{`c:\u\documents\acr car lab\runs\`, def, ""},
+		{`E:\Runs`, def, `E:\Runs`},
+		{`E:\Runs`, "", `E:\Runs`}, // the default is not known
 	}
 	for _, c := range cases {
-		if got := storedDrivesDir(c.chosen, c.def); got != c.want {
-			t.Errorf("storedDrivesDir(%q, %q) = %q; want %q", c.chosen, c.def, got, c.want)
+		if got := storedRunsDir(c.chosen, c.def); got != c.want {
+			t.Errorf("storedRunsDir(%q, %q) = %q; want %q", c.chosen, c.def, got, c.want)
 		}
 	}
 }
@@ -283,7 +283,7 @@ func TestFolderPickerOneAtATime(t *testing.T) {
 	p := &folderPicker{show: func(title, start string) (string, bool, error) {
 		shown <- [2]string{title, start}
 		<-release
-		return `E:\Drives`, true, nil
+		return `E:\Runs`, true, nil
 	}}
 	type result struct {
 		dir string
@@ -293,13 +293,13 @@ func TestFolderPickerOneAtATime(t *testing.T) {
 	done := make(chan result, 2)
 	report := func(dir string, ok bool, err error) { done <- result{dir, ok, err} }
 
-	p.pick("Choose the drives folder", `C:\D`, report)
-	if got := <-shown; got != [2]string{"Choose the drives folder", `C:\D`} {
+	p.pick("Choose the runs folder", `C:\D`, report)
+	if got := <-shown; got != [2]string{"Choose the runs folder", `C:\D`} {
 		t.Fatalf("shown with %q", got)
 	}
-	p.pick("Choose the drives folder", `C:\D`, report) // while open: nothing
+	p.pick("Choose the runs folder", `C:\D`, report) // while open: nothing
 	close(release)
-	if r := <-done; r.dir != `E:\Drives` || !r.ok || r.err != nil {
+	if r := <-done; r.dir != `E:\Runs` || !r.ok || r.err != nil {
 		t.Fatalf("first: got %+v", r)
 	}
 	select {
@@ -310,8 +310,8 @@ func TestFolderPickerOneAtATime(t *testing.T) {
 	default:
 	}
 
-	p.pick("Choose the drives folder", `E:\Drives`, report)
-	if got := <-shown; got[1] != `E:\Drives` {
+	p.pick("Choose the runs folder", `E:\Runs`, report)
+	if got := <-shown; got[1] != `E:\Runs` {
 		t.Fatalf("after the first ended: shown with %q", got)
 	}
 	if r := <-done; !r.ok {

@@ -1,7 +1,7 @@
-// Package drives keeps the drive files (.acrdrive) in one folder. A drive file is only bytes
+// Package runs keeps the run files (.acrdrive) in one folder. A run file is only bytes
 // with a name here. The name rule in CheckName and the never-replace rule in Create are the
 // guard for everything the web page can ask of the disk.
-package drives
+package runs
 
 import (
 	"errors"
@@ -25,7 +25,7 @@ var ErrBadName = errors.New("bad-name")
 var ErrNoFile = errors.New("no-file")
 var ErrTooLarge = errors.New("too-large")
 
-// Folder is the drives folder. Use a *Folder, never a copy.
+// Folder is the runs folder. Use a *Folder, never a copy.
 type Folder struct {
 	Max int64 // largest file in bytes; 0 means MaxBytes
 
@@ -72,7 +72,7 @@ func isDevice(stem string) bool {
 		s[3] >= '1' && s[3] <= '9'
 }
 
-// CheckName returns ErrBadName unless name is a legal drive file name.
+// CheckName returns ErrBadName unless name is a legal run file name.
 func CheckName(name string) error {
 	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > maxNameRunes || !hasExt(name) {
 		return ErrBadName
@@ -99,7 +99,7 @@ type File struct {
 	Modified time.Time
 }
 
-// List returns the drive files directly in the folder, newest first, ties by name.
+// List returns the run files directly in the folder, newest first, ties by name.
 // A missing folder is an empty list.
 func (f *Folder) List() ([]File, error) {
 	entries, err := os.ReadDir(f.Dir())
@@ -130,7 +130,7 @@ func (f *Folder) List() ([]File, error) {
 	return out, nil
 }
 
-// Open opens a drive file for reading and returns it with its size.
+// Open opens a run file for reading and returns it with its size.
 func (f *Folder) Open(name string) (*os.File, int64, error) {
 	if err := CheckName(name); err != nil {
 		return nil, 0, err
@@ -184,7 +184,7 @@ func (f *Folder) Create(name string, body io.Reader) (written, path string, err 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", "", err
 	}
-	tmp, err := os.CreateTemp(dir, ".drive-*.tmp")
+	tmp, err := os.CreateTemp(dir, ".run-*.tmp")
 	if err != nil {
 		return "", "", err
 	}

@@ -1,4 +1,4 @@
-package drives
+package runs
 
 import (
 	"bytes"
@@ -81,7 +81,7 @@ func TestListFiltersAndOrders(t *testing.T) {
 	set("b.acrdrive", 30*time.Minute)
 	set("a.acrdrive", 30*time.Minute)
 	set("note.txt", 2*time.Hour)
-	set(".drive-123.tmp", 3*time.Hour)
+	set(".run-123.tmp", 3*time.Hour)
 	if err := os.Mkdir(filepath.Join(dir, "x.acrdrive"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func entries(t *testing.T, dir string) []string {
 }
 
 func TestCreateNeverReplaces(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "sub", "drives")
+	dir := filepath.Join(t.TempDir(), "sub", "runs")
 	f := New(dir)
 	want := []string{"x.acrdrive", "x (2).acrdrive", "x (3).acrdrive"}
 	for i, w := range want {
