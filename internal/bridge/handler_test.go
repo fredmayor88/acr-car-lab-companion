@@ -976,3 +976,25 @@ func TestDrivesPreflightAndCache(t *testing.T) {
 		t.Fatalf("headers %v", w.Header())
 	}
 }
+
+func TestDrivesFailedAnswerKeepsNameOutOfLog(t *testing.T) {
+	g := newRig(t, false)
+	blocker := filepath.Join(t.TempDir(), "SECRETNAME-blocker")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.folder.SetDir(filepath.Join(blocker, "d")) // MkdirAll fails, and its error holds the path
+	w := g.do("PUT", driveURL("a.acrdrive"), []byte("x"), "")
+	got := jsonBody(t, w)
+	if w.Code != 500 || got["error"] != "failed" || got["reason"] == "" || got["reason"] == nil {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if !strings.Contains(fmt.Sprint(got["reason"]), "SECRETNAME") {
+		t.Fatalf("test no longer reaches a path error: %v", got["reason"])
+	}
+	lines := g.logged()
+	if len(lines) != 1 || !strings.HasSuffix(lines[0], "-> 500 error=failed") ||
+		strings.Contains(strings.ToUpper(lines[0]), "SECRETNAME") {
+		t.Fatalf("log: %q", lines)
+	}
+}
