@@ -9,30 +9,6 @@ import (
 	"github.com/fredmayor88/acr-car-lab-companion/internal/appicon"
 )
 
-func TestMenuLine(t *testing.T) {
-	for m, want := range map[int]string{
-		25: "Driving kept: 25 minutes…",
-		15: "Driving kept: 15 minutes…",
-		60: "Driving kept: 60 minutes…",
-	} {
-		if got := MenuLine(m); got != want {
-			t.Errorf("MenuLine(%d) = %q, want %q", m, got, want)
-		}
-	}
-}
-
-func TestTexts(t *testing.T) {
-	if Label != "Minutes of driving to keep (15 to 60):" {
-		t.Errorf("Label = %q", Label)
-	}
-	if Note1 != "Only driving counts. Time in the menus, or with the game closed, drops nothing." {
-		t.Errorf("Note1 = %q", Note1)
-	}
-	if Note2 != "A shorter time drops the oldest driving at once." {
-		t.Errorf("Note2 = %q", Note2)
-	}
-}
-
 func TestCheck(t *testing.T) {
 	cases := []struct {
 		text    string

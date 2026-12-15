@@ -4,9 +4,10 @@
 // companion app keeps, for checks of the window without the app. It prints "ok <n>" or "cancel"
 // on standard output when the window closes.
 //
-// Usage: keepwindow [start]
+// Usage: keepwindow [start [language]]
 //
-// start is the value in the box when the window opens (default 25).
+// start is the value in the box when the window opens (default 25), language the code of the
+// texts' language (default en).
 package main
 
 import (
@@ -16,6 +17,7 @@ import (
 
 	"github.com/fredmayor88/acr-car-lab-companion/internal/appicon"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/keepwindow"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/lang"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
 
@@ -24,18 +26,21 @@ func main() {
 }
 
 func run(args []string) int {
-	start := telemetry.DefaultKeepMinutes
+	start, code := telemetry.DefaultKeepMinutes, ""
 	switch len(args) {
 	case 0:
-	case 1:
+	case 1, 2:
 		n, err := strconv.Atoi(args[0])
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "usage: keepwindow [start]")
+		if len(args) == 2 {
+			code = args[1]
+		}
+		if err != nil || code != "" && !lang.Known(code) {
+			fmt.Fprintln(os.Stderr, "usage: keepwindow [start [language]]")
 			return 2
 		}
 		start = n
 	default:
-		fmt.Fprintln(os.Stderr, "usage: keepwindow [start]")
+		fmt.Fprintln(os.Stderr, "usage: keepwindow [start [language]]")
 		return 2
 	}
 
@@ -50,7 +55,7 @@ func run(args []string) int {
 		Icon:  appicon.ICO,
 		Log:   func(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...) },
 	}
-	w.Show(start, func(value int, ok bool, err error) { done <- result{value, ok, err} })
+	w.Show(lang.Pick(code, nil).Texts, start, func(value int, ok bool, err error) { done <- result{value, ok, err} })
 	r := <-done
 	switch {
 	case r.err != nil:

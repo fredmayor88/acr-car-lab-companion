@@ -86,10 +86,10 @@ func jsonPath(p string) string { return strings.ReplaceAll(p, `\`, `\\`) }
 func TestLoadGoodRunsDir(t *testing.T) {
 	d := filepath.Join(t.TempDir(), "d")
 	for content, want := range map[string]Settings{
-		`{"keepMinutes": 30, "runsDir": "` + jsonPath(d) + `"}`: {30, d},
-		`{"keepMinutes": 30, "runsDir": ""}`:                    {30, ""},
-		`{"keepMinutes": 30, "runsDir": null}`:                  {30, ""},
-		`{"keepMinutes": 30}`:                                   {30, ""},
+		`{"keepMinutes": 30, "runsDir": "` + jsonPath(d) + `"}`: {KeepMinutes: 30, RunsDir: d},
+		`{"keepMinutes": 30, "runsDir": ""}`:                    {KeepMinutes: 30},
+		`{"keepMinutes": 30, "runsDir": null}`:                  {KeepMinutes: 30},
+		`{"keepMinutes": 30}`:                                   {KeepMinutes: 30},
 	} {
 		dir := t.TempDir()
 		write(t, dir, content)
@@ -173,6 +173,55 @@ func TestLoadBothKeysBad(t *testing.T) {
 	}
 	if err == nil || !strings.Contains(err.Error(), "keepMinutes") || !strings.Contains(err.Error(), "runsDir") || !strings.Contains(err.Error(), "; ") {
 		t.Errorf("error %v, want both keys joined with \"; \"", err)
+	}
+}
+
+func TestLoadLanguage(t *testing.T) {
+	for value, want := range map[string]string{`"de"`: "de", `"zh"`: "zh", `"en"`: "en", `""`: "", `null`: ""} {
+		dir := t.TempDir()
+		write(t, dir, `{"keepMinutes": 30, "language": `+value+`}`)
+		if s, err := Load(dir); err != nil || s != (Settings{KeepMinutes: 30, Language: want}) {
+			t.Errorf("language %s: %+v, %v; want %q, no error", value, s, err, want)
+		}
+	}
+	// One the program does not have, or no text: the system's language; the other keys keep their values.
+	for value, want := range map[string]string{
+		`"pt"`:    FileName + ": language is not one the program has",
+		`"DE"`:    FileName + ": language is not one the program has",
+		`"de-DE"`: FileName + ": language is not one the program has",
+		`5`:       FileName + ": language is not text",
+		`["de"]`:  FileName + ": language is not text",
+	} {
+		dir := t.TempDir()
+		write(t, dir, `{"keepMinutes": 30, "language": `+value+`}`)
+		s, err := Load(dir)
+		if s != (Settings{KeepMinutes: 30}) || err == nil || err.Error() != want {
+			t.Errorf("language %s: %+v, %v; want none and %q", value, s, err, want)
+		}
+	}
+	// A bad minutes value leaves the language as it is.
+	dir := t.TempDir()
+	write(t, dir, `{"keepMinutes": 99, "language": "it"}`)
+	if s, err := Load(dir); s.Language != "it" || err == nil {
+		t.Errorf("%+v, %v; want it and an error", s, err)
+	}
+}
+
+func TestSaveThenLoadLanguage(t *testing.T) {
+	dir := t.TempDir()
+	want := Settings{KeepMinutes: 40, RunsDir: filepath.Join(t.TempDir(), "d"), Language: "fr"}
+	if err := Save(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Load(dir); err != nil || s != want {
+		t.Fatalf("%+v, %v; want %+v", s, err, want)
+	}
+	// The system's language has no key.
+	if err := Save(dir, Settings{KeepMinutes: 40}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, FileName)); strings.Contains(string(b), "language") {
+		t.Fatalf("file %q has a language key", b)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/fredmayor88/acr-car-lab-companion/internal/lang"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
 
@@ -20,8 +21,9 @@ const FileName = "settings.json"
 
 // Settings is what the file holds.
 type Settings struct {
-	KeepMinutes int    `json:"keepMinutes"`       // minutes of driving kept, 15 to 60
-	RunsDir     string `json:"runsDir,omitempty"` // the runs folder; empty = the default folder
+	KeepMinutes int    `json:"keepMinutes"`        // minutes of driving kept, 15 to 60
+	RunsDir     string `json:"runsDir,omitempty"`  // the runs folder; empty = the default folder
+	Language    string `json:"language,omitempty"` // the language's code (lang.All); empty = the system's language
 }
 
 // Defaults are the settings when the file does not exist or cannot be used.
@@ -32,9 +34,9 @@ func Defaults() Settings {
 // Load reads the settings from dir. Without a file it returns the defaults and no error. A file
 // that cannot be read or parsed gives the defaults and an error that says why. Each key is checked
 // by itself: a keepMinutes that is not a whole number from 15 to 60 (or is missing) gives the
-// default minutes, a runsDir that is not an absolute path (or not a string) gives "". The other
-// key keeps its value, and the error names every key that was not usable, joined with "; ". Keys
-// other than these two are ignored.
+// default minutes, a runsDir that is not an absolute path (or not a string) gives "", and so does a
+// language the program does not have. The other keys keep their values, and the error names every
+// key that was not usable, joined with "; ". Keys other than these three are ignored.
 func Load(dir string) (Settings, error) {
 	if dir == "" {
 		return Defaults(), errors.New("the program's folder is not known")
@@ -67,6 +69,17 @@ func Load(dir string) (Settings, error) {
 			problems = append(problems, FileName+": runsDir is not an absolute path")
 		case d != nil:
 			s.RunsDir = *d
+		}
+	}
+	if raw, ok := keys["language"]; ok {
+		var l *string
+		switch {
+		case json.Unmarshal(raw, &l) != nil:
+			problems = append(problems, FileName+": language is not text")
+		case l != nil && *l != "" && !lang.Known(*l):
+			problems = append(problems, FileName+": language is not one the program has")
+		case l != nil:
+			s.Language = *l
 		}
 	}
 	if len(problems) > 0 {

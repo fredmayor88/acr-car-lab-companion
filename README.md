@@ -106,6 +106,7 @@ Click the icon to see:
 - **Game: running**, **Game: closed** or **Game: unknown** (not clickable)
 - **Driving kept: 25 minutes…**: opens a small window where you set how many minutes of driving the program keeps, from 15 to 60
 - **Start with Windows**: when checked, the program starts when you sign in to Windows. If you move the exe or replace it with a newer one under another name, check **Start with Windows** again. If you turn the program off in the Startup apps list of Windows, the line shows unchecked.
+- **Language**: opens the list of languages (see "Languages" below)
 - **Open ACR Car Lab**: opens the site in your browser
 - **Open the backups folder**: opens the folder above
 - **Select runs folder…**: opens the Windows folder picker, where you choose another folder for saved runs. The runs saved before stay in the old folder.
@@ -114,9 +115,13 @@ Click the icon to see:
 - **Show the log file in Explorer**: opens the folder of the log, with the log file selected
 - **Quit**: stops the program
 
+## Languages
+
+The app is in English, Spanish, Japanese, French, German, Italian and Simplified Chinese. It starts in the language of Windows, or in English when Windows uses another language. To choose one yourself, right-click the icon and open **Language**; **System default** goes back to the language of Windows. The log file is always in English.
+
 ## If something goes wrong
 
-The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. It records the names of the run files you save and open. It never records the runs folder you chose. Paths inside your user folder are written as `%LOCALAPPDATA%`, `%USERPROFILE%` or `%DOCUMENTS%`, so the log does not carry your Windows user name. Both settings, the minutes of driving kept and the runs folder, are kept in `%LOCALAPPDATA%\ACR Car Lab Companion\settings.json`.
+The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. It records the names of the run files you save and open. It never records the runs folder you chose. Paths inside your user folder are written as `%LOCALAPPDATA%`, `%USERPROFILE%` or `%DOCUMENTS%`, so the log does not carry your Windows user name. The settings (the minutes of driving kept, the runs folder and the language) are kept in `%LOCALAPPDATA%\ACR Car Lab Companion\settings.json`.
 
 To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-car-lab-companion/issues. To look at the file yourself, choose **Show the log file in Explorer** in the same menu.
 
@@ -134,6 +139,8 @@ Add `-X main.version=0.1.0` inside the `-ldflags` text to set the version shown 
 The option `--dev` also lets pages served from `http://localhost` or `http://127.0.0.1` use the program. Use it only to develop the page.
 
 The option `--help` shows the supported options. An option the program does not recognize stops it with a message.
+
+The texts are in `internal/lang/texts.go`, one table per language. The languages are those of the website, in the same order: a language added there is added here too, in `All` in `internal/lang/lang.go`.
 
 ## Licence
 

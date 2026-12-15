@@ -1,29 +1,16 @@
 // Package keepwindow is the small window where the player sets how many minutes of driving the
-// program keeps, with its texts and rules. The rules and the layout are pure; the window itself
+// program keeps, with its rules; its texts are in the package lang. The rules and the layout are pure; the window itself
 // (keepwindow_windows.go) is plain Win32.
 package keepwindow
 
 import (
 	"encoding/binary"
-	"fmt"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
-
-// The window's texts.
-const (
-	Label = "Minutes of driving to keep (15 to 60):"
-	Note1 = "Only driving counts. Time in the menus, or with the game closed, drops nothing."
-	Note2 = "A shorter time drops the oldest driving at once."
-)
-
-// MenuLine is the tray menu's line for the length m: it opens the window.
-func MenuLine(m int) string {
-	return fmt.Sprintf("Driving kept: %d minutes…", m)
-}
 
 // Check is what OK does with the box's text, the window opened with current. A whole number from
 // 15 to 60 is accepted: value is it and ok is true. Anything else is not: value is what to put

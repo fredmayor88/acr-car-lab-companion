@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/fredmayor88/acr-car-lab-companion/internal/lang"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
 )
 
@@ -214,11 +215,12 @@ type Window struct {
 	closing bool    // Close was called while the window was being made
 }
 
-// Show opens the window with start in the box, or brings the open window to the front. When the
+// Show opens the window with the texts t and start in the box, or brings the open window to the
+// front as it is. When the
 // window closes, done is called on the window's own goroutine: with the value and ok true after
 // OK with a whole number from 15 to 60; with ok false after Cancel, Esc, the window's X or
 // Close; with err set if the window could not be made.
-func (w *Window) Show(start int, done func(value int, ok bool, err error)) {
+func (w *Window) Show(t lang.Texts, start int, done func(value int, ok bool, err error)) {
 	w.mu.Lock()
 	open, hwnd := w.open, w.hwnd
 	if !open {
@@ -226,7 +228,7 @@ func (w *Window) Show(start int, done func(value int, ok bool, err error)) {
 	}
 	w.mu.Unlock()
 	if !open {
-		go w.run(start, done)
+		go w.run(t, start, done)
 	} else if hwnd != 0 {
 		procSetForegroundWindow.Call(hwnd) // outside the lock: it may wait for the window's thread
 	}
@@ -243,11 +245,11 @@ func (w *Window) Close() {
 	}
 }
 
-func (w *Window) run(start int, done func(int, bool, error)) {
+func (w *Window) run(t lang.Texts, start int, done func(int, bool, error)) {
 	// The window belongs to the thread that makes it and its messages come to that thread. The
 	// thread is not unlocked: it ends with this goroutine, and its DPI setting with it.
 	runtime.LockOSThread()
-	value, ok, err := w.loop(start)
+	value, ok, err := w.loop(t, start)
 	w.mu.Lock()
 	w.hwnd = 0
 	w.mu.Unlock()
@@ -331,6 +333,7 @@ func winReason(err error) error {
 type state struct {
 	hwnd, label, edit, updown, note1, note2, ok, cancel uintptr
 	icon                                                []byte
+	texts                                               lang.Texts
 	font                                                uintptr
 	ownFont                                             bool
 	icons                                               [2]uintptr
@@ -369,7 +372,7 @@ func registerClass() error {
 }
 
 // loop makes the window, runs its messages until it is gone, and returns what it was closed with.
-func (w *Window) loop(start int) (int, bool, error) {
+func (w *Window) loop(t lang.Texts, start int) (int, bool, error) {
 	if procSetThreadDpiAwareness.Find() == nil {
 		procSetThreadDpiAwareness.Call(perMonitorAwareV2) // on failure the system scales the window
 	}
@@ -406,18 +409,18 @@ func (w *Window) loop(start int) (int, bool, error) {
 	if hwnd == 0 {
 		return start, false, fmt.Errorf("make the window: %w", err)
 	}
-	s := &state{hwnd: hwnd, current: start, value: start, icon: w.Icon}
+	s := &state{hwnd: hwnd, current: start, value: start, icon: w.Icon, texts: t}
 	states.Store(hwnd, s)
 	defer states.Delete(hwnd)
 	defer s.free()
 
-	s.label = child(hwnd, 0, "STATIC", Label, wsChild|wsVisible|ssNoPrefix, 0)
+	s.label = child(hwnd, 0, "STATIC", t.KeepLabel, wsChild|wsVisible|ssNoPrefix, 0)
 	s.edit = child(hwnd, wsExClientEdge, "EDIT", strconv.Itoa(start), wsChild|wsVisible|wsTabStop|esNumber|esAutoHScroll, idEdit)
 	s.updown = child(hwnd, 0, "msctls_updown32", "", wsChild|wsVisible|udsSetBuddyInt|udsAlignRight|udsArrowKeys|udsNoThousands, idUpDown)
-	s.note1 = child(hwnd, 0, "STATIC", Note1, wsChild|wsVisible|ssNoPrefix, 0)
-	s.note2 = child(hwnd, 0, "STATIC", Note2, wsChild|wsVisible|ssNoPrefix, 0)
-	s.ok = child(hwnd, 0, "BUTTON", "OK", wsChild|wsVisible|wsTabStop|bsDefPushButton, idOK)
-	s.cancel = child(hwnd, 0, "BUTTON", "Cancel", wsChild|wsVisible|wsTabStop|bsPushButton, idCancel)
+	s.note1 = child(hwnd, 0, "STATIC", t.KeepNote1, wsChild|wsVisible|ssNoPrefix, 0)
+	s.note2 = child(hwnd, 0, "STATIC", t.KeepNote2, wsChild|wsVisible|ssNoPrefix, 0)
+	s.ok = child(hwnd, 0, "BUTTON", t.OK, wsChild|wsVisible|wsTabStop|bsDefPushButton, idOK)
+	s.cancel = child(hwnd, 0, "BUTTON", t.Cancel, wsChild|wsVisible|wsTabStop|bsPushButton, idCancel)
 	for _, c := range []uintptr{s.label, s.edit, s.updown, s.note1, s.note2, s.ok, s.cancel} {
 		if c == 0 {
 			procDestroyWindow.Call(hwnd)
@@ -547,14 +550,14 @@ func (s *state) applyDPI() (width, height int) {
 	// The texts on one line each, unless one is wider than maxTextWidth: then they wrap, and
 	// their heights are those at the width they get.
 	maxW := maxTextWidth(s.dpi)
-	labelW, _ := s.measure(Label, maxW)
-	note1W, _ := s.measure(Note1, maxW)
-	note2W, _ := s.measure(Note2, maxW)
+	labelW, _ := s.measure(s.texts.KeepLabel, maxW)
+	note1W, _ := s.measure(s.texts.KeepNote1, maxW)
+	note2W, _ := s.measure(s.texts.KeepNote2, maxW)
 	_, lineH := s.measure("0", maxW)
 	textW := min(max(labelW, note1W, note2W), maxW)
-	_, labelH := s.measure(Label, textW)
-	_, note1H := s.measure(Note1, textW)
-	_, note2H := s.measure(Note2, textW)
+	_, labelH := s.measure(s.texts.KeepLabel, textW)
+	_, note1H := s.measure(s.texts.KeepNote1, textW)
+	_, note2H := s.measure(s.texts.KeepNote2, textW)
 	p := layout(s.dpi, textW, lineH, labelH, note1H, note2H)
 	move(s.label, p.Label)
 	move(s.note1, p.Note1)

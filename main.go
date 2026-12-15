@@ -18,6 +18,7 @@ import (
 	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/bridge"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/lang"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/runs"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/settings"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
@@ -31,15 +32,19 @@ func main() {
 	appDir, _ := game.AppDir() // on error "": the log does not open, and BackupDir below reports it
 	lg := applog.Open(appDir, time.Now, hidden())
 	defer lg.Close()
+	// First of all, for the language of every text below; what is wrong with the file is logged
+	// after the started line.
+	set, setErr := settings.Load(appDir)
+	setTexts(set.Language)
 
 	// Before the single-instance check, so --help works while the app is running.
 	dev, help, unknown := parseArgs(os.Args[1:])
 	if len(unknown) > 0 {
-		fail(lg, unrecognized(unknown), 2)
+		fail(lg, func(t lang.Texts) string { return unrecognized(t, unknown) }, 2)
 	}
 	if help {
 		lg.Printf("help shown")
-		messageBox(helpText(version), false)
+		messageBox(helpText(texts(), version), false)
 		os.Exit(0)
 	}
 
@@ -48,32 +53,32 @@ func main() {
 	if err != nil {
 		if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 			lg.Printf("second start: already running")
-			messageBox(title+" is already running. Its icon is next to the clock. If you do not see it, click the small arrow (^) next to the clock.", false)
+			messageBox(fmt.Sprintf(texts().AlreadyRunning, title), false)
 			os.Exit(0)
 		}
-		fail(lg, "Could not start: "+err.Error(), 1)
+		fail(lg, func(t lang.Texts) string { return fmt.Sprintf(t.NotStarted, err) }, 1)
 	}
 	defer windows.CloseHandle(mutex)
 
 	saveDir, err := game.SaveDir()
 	if err != nil {
-		fail(lg, "Could not find the game's save folder: "+err.Error(), 1)
+		fail(lg, func(t lang.Texts) string { return fmt.Sprintf(t.NoSaveFolder, err) }, 1)
 	}
 	backupDir, err := game.BackupDir()
 	if err != nil {
-		fail(lg, "Could not find the backups folder: "+err.Error(), 1)
+		fail(lg, func(t lang.Texts) string { return fmt.Sprintf(t.NoBackupsFolder, err) }, 1)
 	}
 
 	ln, port := listen()
 	if ln == nil {
-		fail(lg, fmt.Sprintf("%s could not start: ports %d, %d and %d are all in use.",
-			title, bridge.Ports[0], bridge.Ports[1], bridge.Ports[2]), 1)
+		fail(lg, func(t lang.Texts) string {
+			return fmt.Sprintf(t.PortsInUse, title, bridge.Ports[0], bridge.Ports[1], bridge.Ports[2])
+		}, 1)
 	}
-	set, err := settings.Load(appDir)
-	if err != nil {
-		lg.Printf("settings: %v", err) // the values in use follow: keep= in the started line, then the runs folder
+	if setErr != nil {
+		lg.Printf("settings: %v", setErr) // the values in use follow: keep= and lang= in the started line, then the runs folder
 	}
-	lg.Printf("started version=%s port=%d dev=%t keep=%dm", version, port, dev, set.KeepMinutes)
+	lg.Printf("started version=%s port=%d dev=%t keep=%dm lang=%s", version, port, dev, set.KeepMinutes, langLogWord(set.Language))
 	lg.Printf("save folder: %s", saveDir)
 	lg.Printf("backups folder: %s", backupDir)
 
@@ -147,24 +152,17 @@ func parseArgs(args []string) (dev, help bool, unknown []string) {
 }
 
 // unrecognized is the failure text for the arguments parseArgs does not recognize.
-func unrecognized(unknown []string) string {
-	word := "option"
+func unrecognized(t lang.Texts, unknown []string) string {
+	text := t.UnrecognizedOne
 	if len(unknown) > 1 {
-		word = "options"
+		text = t.UnrecognizedMore
 	}
-	return fmt.Sprintf("Unrecognized %s: %s. Run acr-car-lab-companion.exe --help to see the supported options.",
-		word, strings.Join(unknown, " "))
+	return fmt.Sprintf(text, strings.Join(unknown, " "))
 }
 
 // helpText is the text of the --help box.
-func helpText(version string) string {
-	return title + " " + version + "\n" +
-		"\n" +
-		"Usage: acr-car-lab-companion.exe [options]\n" +
-		"\n" +
-		"Options:\n" +
-		"  --dev     Also answer pages served from localhost.\n" +
-		"  --help    Show this message."
+func helpText(t lang.Texts, version string) string {
+	return title + " " + version + "\n\n" + t.Help
 }
 
 // hidden maps the user's own folders to their variable names, so the log carries no user name:
@@ -201,9 +199,9 @@ func runsLogLine(setting string) string {
 	return "runs folder: chosen in the tray"
 }
 
-// fail shows and logs text, then exits with code.
-func fail(lg *applog.Log, text string, code int) {
-	showFailure(lg, text)
+// fail shows and logs a failure as showFailure does, then exits with code.
+func fail(lg *applog.Log, say func(t lang.Texts) string, code int) {
+	showFailure(lg, say)
 	os.Exit(code)
 }
 

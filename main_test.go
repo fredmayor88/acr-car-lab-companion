@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/lang"
 )
 
 func TestParseArgs(t *testing.T) {
@@ -46,12 +47,12 @@ func TestParseArgs(t *testing.T) {
 }
 
 func TestUnrecognizedText(t *testing.T) {
-	got := unrecognized([]string{"--nope"})
+	got := unrecognized(lang.English, []string{"--nope"})
 	want := "Unrecognized option: --nope. Run acr-car-lab-companion.exe --help to see the supported options."
 	if got != want {
 		t.Fatalf("one:\ngot  %q\nwant %q", got, want)
 	}
-	got = unrecognized([]string{"--nope", "--other"})
+	got = unrecognized(lang.English, []string{"--nope", "--other"})
 	want = "Unrecognized options: --nope --other. Run acr-car-lab-companion.exe --help to see the supported options."
 	if got != want {
 		t.Fatalf("several:\ngot  %q\nwant %q", got, want)
@@ -59,7 +60,7 @@ func TestUnrecognizedText(t *testing.T) {
 }
 
 func TestHelpText(t *testing.T) {
-	got := helpText("0.2.0")
+	got := helpText(lang.English, "0.2.0")
 	want := "ACR Car Lab Companion 0.2.0\n" +
 		"\n" +
 		"Usage: acr-car-lab-companion.exe [options]\n" +
@@ -117,7 +118,7 @@ func TestRunsLogLine(t *testing.T) {
 func TestOpenRunsFailureText(t *testing.T) {
 	denied := strings.TrimSuffix(windows.ERROR_ACCESS_DENIED.Error(), ".")
 	err := &fs.PathError{Op: "mkdir", Path: `E:\Name\Runs`, Err: windows.ERROR_ACCESS_DENIED}
-	if got, want := openRunsFailure(err), "Could not open the runs folder: "+denied+"."; got != want {
+	if got, want := openRunsFailure(lang.English, err), "Could not open the runs folder: "+denied+"."; got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 }
@@ -147,12 +148,12 @@ func TestExplorerTarget(t *testing.T) {
 }
 
 func TestSaveFailureText(t *testing.T) {
-	got := saveFailure(errors.New("the disk is full."), 40) // Windows texts end in a full stop
+	got := saveFailure(lang.English, errors.New("the disk is full."), 40) // Windows texts end in a full stop
 	want := "Could not save the setting: the disk is full. The program keeps 40 minutes of driving until it is closed."
 	if got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
-	if got := saveFailure(errors.New("no folder"), 15); !strings.HasPrefix(got, "Could not save the setting: no folder. ") {
+	if got := saveFailure(lang.English, errors.New("no folder"), 15); !strings.HasPrefix(got, "Could not save the setting: no folder. ") {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -165,30 +166,30 @@ func TestSaveFailureTextWrapped(t *testing.T) {
 	path := &fs.PathError{Op: "open", Path: `C:\X\.settings-1.tmp`, Err: windows.ERROR_ACCESS_DENIED}
 	double := fmt.Errorf("save: %w", fmt.Errorf("write %s: %w", `C:\X\settings.json`, link))
 	for _, err := range []error{link, path, double} {
-		if got := saveFailure(err, 30); got != want {
+		if got := saveFailure(lang.English, err, 30); got != want {
 			t.Errorf("%v:\ngot  %q\nwant %q", err, got, want)
 		}
 	}
 	// Windows set no error: what winReason gives.
-	got := saveFailure(&os.LinkError{Op: "rename", Old: "a", New: "b", Err: windows.Errno(0)}, 30)
+	got := saveFailure(lang.English, &os.LinkError{Op: "rename", Old: "a", New: "b", Err: windows.Errno(0)}, 30)
 	if got != "Could not save the setting: unknown error. The program keeps 30 minutes of driving until it is closed." {
 		t.Errorf("Errno(0): got %q", got)
 	}
 	// A wrapped cause that ends in a full stop.
-	got = saveFailure(fmt.Errorf("x: %w", errors.New("the disk is full.")), 25)
+	got = saveFailure(lang.English, fmt.Errorf("x: %w", errors.New("the disk is full.")), 25)
 	if got != "Could not save the setting: the disk is full. The program keeps 25 minutes of driving until it is closed." {
 		t.Errorf("full stop: got %q", got)
 	}
 }
 
 func TestStartFailureText(t *testing.T) {
-	got := startFailure(errors.New("access is denied."))
+	got := startFailure(lang.English, errors.New("access is denied."))
 	if want := "Could not change the start with Windows setting: access is denied."; got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 	denied := strings.TrimSuffix(windows.ERROR_ACCESS_DENIED.Error(), ".")
 	wrapped := fmt.Errorf("set: %w", &fs.PathError{Op: "open", Path: "x", Err: windows.ERROR_ACCESS_DENIED})
-	if got, want := startFailure(wrapped), "Could not change the start with Windows setting: "+denied+"."; got != want {
+	if got, want := startFailure(lang.English, wrapped), "Could not change the start with Windows setting: "+denied+"."; got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 }
@@ -219,7 +220,7 @@ func TestCheckStart(t *testing.T) {
 }
 
 func TestRunsSaveFailureText(t *testing.T) {
-	got := runsSaveFailure(errors.New("the disk is full."))
+	got := runsSaveFailure(lang.English, errors.New("the disk is full."))
 	want := "Could not save the setting: the disk is full. The program uses the new runs folder until it is closed."
 	if got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
@@ -227,15 +228,93 @@ func TestRunsSaveFailureText(t *testing.T) {
 	denied := strings.TrimSuffix(windows.ERROR_ACCESS_DENIED.Error(), ".")
 	link := &os.LinkError{Op: "rename", Old: `C:\X\.settings-1.tmp`, New: `C:\X\settings.json`, Err: windows.ERROR_ACCESS_DENIED}
 	want = "Could not save the setting: " + denied + ". The program uses the new runs folder until it is closed."
-	if got := runsSaveFailure(fmt.Errorf("save: %w", link)); got != want {
+	if got := runsSaveFailure(lang.English, fmt.Errorf("save: %w", link)); got != want {
 		t.Fatalf("wrapped:\ngot  %q\nwant %q", got, want)
 	}
 }
 
 func TestPickFailureText(t *testing.T) {
-	got := pickFailure(fmt.Errorf("show the folder picker: %w", windows.Errno(0)))
+	got := pickFailure(lang.English, fmt.Errorf("show the folder picker: %w", windows.Errno(0)))
 	if want := "Could not open the folder picker: unknown error."; got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestLangSaveFailureText(t *testing.T) {
+	got := langSaveFailure(lang.English, errors.New("the disk is full."))
+	want := "Could not save the setting: the disk is full. The program uses the new language until it is closed."
+	if got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+// Every text with a value in it, in every language: each value is in it, and no % is left over.
+func TestTextsWithValuesInEveryLanguage(t *testing.T) {
+	reason := errors.New("the disk is full.")
+	for _, l := range lang.All() {
+		x := l.Texts
+		for _, c := range []struct {
+			text string
+			has  []string
+		}{
+			{keepLineText(x, 25), []string{"25", "…"}},
+			{saveFailure(x, reason, 40), []string{"the disk is full", "40"}},
+			{runsSaveFailure(x, reason), []string{"the disk is full"}},
+			{langSaveFailure(x, reason), []string{"the disk is full"}},
+			{startFailure(x, reason), []string{"the disk is full"}},
+			{pickFailure(x, reason), []string{"the disk is full"}},
+			{openRunsFailure(x, reason), []string{"the disk is full"}},
+			{unrecognized(x, []string{"--nope"}), []string{"--nope", "--help"}},
+			{unrecognized(x, []string{"--nope", "--other"}), []string{"--nope --other", "--help"}},
+			{helpText(x, "0.2.0"), []string{title + " 0.2.0\n\n", "--dev", "--help"}},
+			{fmt.Sprintf(x.AlreadyRunning, title), []string{title, "(^)"}},
+			{fmt.Sprintf(x.PortsInUse, title, 1, 2, 3), []string{title, "1", "2", "3"}},
+			{fmt.Sprintf(x.NotCopied, "full", `C:\X.log`), []string{"full", `C:\X.log`}},
+			{fmt.Sprintf(x.NoExplorer, "full", `C:\X.log`), []string{"full", `C:\X.log`}},
+			{fmt.Sprintf(x.NotStarted, reason), []string{"the disk is full"}},
+			{fmt.Sprintf(x.NoSaveFolder, reason), []string{"the disk is full"}},
+			{fmt.Sprintf(x.NoBackupsFolder, reason), []string{"the disk is full"}},
+		} {
+			for _, part := range c.has {
+				if !strings.Contains(c.text, part) {
+					t.Errorf("%s: no %q in %q", l.Code, part, c.text)
+				}
+			}
+			if strings.Contains(c.text, "%") {
+				t.Errorf("%s: a %% is left in %q", l.Code, c.text)
+			}
+		}
+	}
+}
+
+func TestGameLine(t *testing.T) {
+	for _, l := range lang.All() {
+		unknown, running, closed := gameLine(l.Texts, false, errors.New("x")), gameLine(l.Texts, true, nil), gameLine(l.Texts, false, nil)
+		if unknown != l.Texts.GameUnknown || running != l.Texts.GameRunning || closed != l.Texts.GameClosed {
+			t.Errorf("%s: %q, %q, %q", l.Code, unknown, running, closed)
+		}
+	}
+}
+
+// The language chosen is in force for every text after it; "" is the system's.
+func TestSetTexts(t *testing.T) {
+	defer inUse.Store(inUse.Load())
+	for _, l := range lang.All() {
+		setTexts(l.Code)
+		if texts() != l.Texts {
+			t.Errorf("setTexts(%q): Quit is %q", l.Code, texts().Quit)
+		}
+		if got := langLogWord(l.Code); got != l.Code {
+			t.Errorf("langLogWord(%q) = %q", l.Code, got)
+		}
+	}
+	setTexts("")
+	want := lang.Pick("", systemLanguages())
+	if texts() != want.Texts {
+		t.Errorf("setTexts(\"\"): Quit is %q, want %q", texts().Quit, want.Texts.Quit)
+	}
+	if got := langLogWord(""); got != want.Code+"(system)" {
+		t.Errorf("langLogWord(\"\") = %q", got)
 	}
 }
 

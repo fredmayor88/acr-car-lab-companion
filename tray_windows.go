@@ -20,6 +20,7 @@ import (
 	"github.com/fredmayor88/acr-car-lab-companion/internal/bridge"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/keepwindow"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/lang"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/runs"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/settings"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
@@ -35,10 +36,11 @@ func messageBox(text string, failure bool) {
 	windows.MessageBox(0, t, c, windows.MB_OK|icon)
 }
 
-// showFailure shows text in a warning box and writes it to the log.
-func showFailure(lg *applog.Log, text string) {
-	lg.Printf("failed: %s", text)
-	messageBox(text, true)
+// showFailure shows what say gives in a warning box, in the program's language, and writes it to
+// the log, which is always in English.
+func showFailure(lg *applog.Log, say func(t lang.Texts) string) {
+	lg.Printf("failed: %s", say(lang.English))
+	messageBox(say(texts()), true)
 }
 
 // clipText is what "Copy recent log lines" puts on the clipboard.
@@ -54,10 +56,10 @@ func winVersion() string {
 func copyLog(lg *applog.Log) {
 	if err := copyText(clipText(version, winVersion(), lg.Recent(200))); err != nil {
 		reason := strings.TrimSuffix(err.Error(), ".") // Windows texts end in a full stop already
-		showFailure(lg, fmt.Sprintf("Could not copy the log: %s. The log file is %s.", reason, lg.Path()))
+		showFailure(lg, func(t lang.Texts) string { return fmt.Sprintf(t.NotCopied, reason, lg.Path()) })
 		return
 	}
-	messageBox("The recent log lines are copied. Paste them into your message.", false)
+	messageBox(texts().LogCopied, false)
 }
 
 func open(target string) { shellOpen(target, "") }
@@ -87,20 +89,25 @@ func showLog(lg *applog.Log) {
 	_, err := os.Stat(lg.Path())
 	if err := shellOpen(explorerTarget(lg.Path(), err == nil)); err != nil {
 		reason := strings.TrimSuffix(winReason(err).Error(), ".")
-		showFailure(lg, fmt.Sprintf("Could not open Explorer: %s. The log file is %s.", reason, lg.Path()))
+		showFailure(lg, func(t lang.Texts) string { return fmt.Sprintf(t.NoExplorer, reason, lg.Path()) })
 		return
 	}
 	lg.Printf("log shown in Explorer")
 }
 
-func gameLine(running bool, err error) string {
+func gameLine(t lang.Texts, running bool, err error) string {
 	switch {
 	case err != nil:
-		return "Game: unknown"
+		return t.GameUnknown
 	case running:
-		return "Game: running"
+		return t.GameRunning
 	}
-	return "Game: closed"
+	return t.GameClosed
+}
+
+// keepLineText is the menu's line for the minutes of driving kept: it opens the window that sets them.
+func keepLineText(t lang.Texts, minutes int) string {
+	return fmt.Sprintf(t.DrivingKept, minutes)
 }
 
 // keeper is what the "Driving kept" line needs: the recorder, the folder of the settings file
@@ -122,18 +129,23 @@ func failureReason(err error) string {
 }
 
 // saveFailure is the text shown when the minutes setting cannot be saved.
-func saveFailure(err error, minutes int) string {
-	return fmt.Sprintf("Could not save the setting: %s. The program keeps %d minutes of driving until it is closed.", failureReason(err), minutes)
+func saveFailure(t lang.Texts, err error, minutes int) string {
+	return fmt.Sprintf(t.MinutesNotSaved, failureReason(err), minutes)
 }
 
 // runsSaveFailure is the text shown when the runs folder setting cannot be saved.
-func runsSaveFailure(err error) string {
-	return fmt.Sprintf("Could not save the setting: %s. The program uses the new runs folder until it is closed.", failureReason(err))
+func runsSaveFailure(t lang.Texts, err error) string {
+	return fmt.Sprintf(t.RunsNotSaved, failureReason(err))
+}
+
+// langSaveFailure is the text shown when the language setting cannot be saved.
+func langSaveFailure(t lang.Texts, err error) string {
+	return fmt.Sprintf(t.LanguageNotSaved, failureReason(err))
 }
 
 // startFailure is the text shown when the start with Windows setting cannot be changed or read.
-func startFailure(err error) string {
-	return fmt.Sprintf("Could not change the start with Windows setting: %s.", failureReason(err))
+func startFailure(t lang.Texts, err error) string {
+	return fmt.Sprintf(t.StartNotChanged, failureReason(err))
 }
 
 // startCheck is the outcome of one periodic read of the start with Windows setting.
@@ -156,13 +168,13 @@ func checkStart(shown, failing, on bool, err error) startCheck {
 }
 
 // pickFailure is the text shown when the folder picker cannot be opened.
-func pickFailure(err error) string {
-	return fmt.Sprintf("Could not open the folder picker: %s.", failureReason(err))
+func pickFailure(t lang.Texts, err error) string {
+	return fmt.Sprintf(t.PickerNotOpened, failureReason(err))
 }
 
 // openRunsFailure is the text shown when the runs folder cannot be made to open it.
-func openRunsFailure(err error) string {
-	return fmt.Sprintf("Could not open the runs folder: %s.", failureReason(err))
+func openRunsFailure(t lang.Texts, err error) string {
+	return fmt.Sprintf(t.RunsNotOpened, failureReason(err))
 }
 
 // sameDir reports whether a and b name the same folder, as Windows compares names: without
@@ -195,9 +207,10 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 
 		header := systray.AddMenuItem(title+" "+version, "")
 		header.Disable()
-		status := systray.AddMenuItem(gameLine(game.Running()), "")
+		running, runningErr := game.Running()
+		status := systray.AddMenuItem(gameLine(texts(), running, runningErr), "")
 		status.Disable()
-		keepLine := systray.AddMenuItem(keepwindow.MenuLine(keep.set.KeepMinutes), "")
+		keepLine := systray.AddMenuItem(keepLineText(texts(), keep.set.KeepMinutes), "")
 		exe, exeErr := os.Executable()
 		startOn, startFailing := false, false
 		if exeErr == nil {
@@ -207,18 +220,19 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 				startFailing = true
 			}
 		}
-		startLine := systray.AddMenuItemCheckbox("Start with Windows", "", startOn)
-		site := systray.AddMenuItem("Open ACR Car Lab", "")
-		backups := systray.AddMenuItem("Open the backups folder", "")
-		runsLine := systray.AddMenuItem("Select runs folder…", "")
-		openRuns := systray.AddMenuItem("Open the runs folder", "")
+		startLine := systray.AddMenuItemCheckbox(texts().StartWithWin, "", startOn)
+		langs := addLanguages(ctx, keep.set.Language)
+		site := systray.AddMenuItem(texts().OpenSite, "")
+		backups := systray.AddMenuItem(texts().OpenBackups, "")
+		runsLine := systray.AddMenuItem(texts().SelectRuns, "")
+		openRuns := systray.AddMenuItem(texts().OpenRuns, "")
 		if rl.folder == nil {
 			runsLine.Disable()
 			openRuns.Disable()
 		}
-		copyLines := systray.AddMenuItem("Copy recent log lines", "")
-		showFile := systray.AddMenuItem("Show the log file in Explorer", "")
-		quit := systray.AddMenuItem("Quit", "")
+		copyLines := systray.AddMenuItem(texts().CopyLog, "")
+		showFile := systray.AddMenuItem(texts().ShowLog, "")
+		quit := systray.AddMenuItem(texts().Quit, "")
 
 		// The window's goroutine hands an accepted value to the loop below, which alone changes
 		// the length, the menu line and the file.
@@ -238,7 +252,8 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 				case <-ctx.Done():
 					return
 				case <-tick.C:
-					status.SetTitle(gameLine(game.Running()))
+					running, err := game.Running()
+					status.SetTitle(gameLine(texts(), running, err))
 					if exeErr == nil {
 						// The mark follows Windows: the program can be turned off in the Startup apps
 						// list while it runs.
@@ -255,7 +270,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 						}
 					}
 				case <-keepLine.ClickedCh:
-					window.Show(minutes, func(value int, ok bool, err error) {
+					window.Show(texts(), minutes, func(value int, ok bool, err error) {
 						if err != nil {
 							lg.Printf("keep window: could not show it: %v", err)
 							return
@@ -275,12 +290,12 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 					keep.rec.SetKeepMinutes(n)
 					minutes = n
 					keep.set.KeepMinutes = n
-					keepLine.SetTitle(keepwindow.MenuLine(n))
+					keepLine.SetTitle(keepLineText(texts(), n))
 					if err := settings.Save(keep.dir, keep.set); err != nil {
 						// The log gets the whole error (which file, which step); the box only the cause.
 						// The box waits for OK; the menu keeps working.
 						lg.Printf("settings: could not save: %v", err)
-						go showFailure(lg, saveFailure(err, n))
+						go showFailure(lg, func(t lang.Texts) string { return saveFailure(t, err, n) })
 					}
 				case <-startLine.ClickedCh:
 					err := exeErr
@@ -293,7 +308,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 					}
 					if err != nil {
 						lg.Printf("start with Windows: %v", err)
-						go showFailure(lg, startFailure(err))
+						go showFailure(lg, func(t lang.Texts) string { return startFailure(t, err) })
 						break
 					}
 					startFailing = false // a later failing tick is logged again
@@ -304,6 +319,30 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 						startLine.Uncheck()
 						lg.Printf("start with Windows: off")
 					}
+				case code := <-langs.clicked:
+					if code == keep.set.Language {
+						break
+					}
+					keep.set.Language = code
+					setTexts(code)
+					t := texts()
+					running, err := game.Running()
+					status.SetTitle(gameLine(t, running, err))
+					keepLine.SetTitle(keepLineText(t, minutes))
+					startLine.SetTitle(t.StartWithWin)
+					langs.show(t, code)
+					site.SetTitle(t.OpenSite)
+					backups.SetTitle(t.OpenBackups)
+					runsLine.SetTitle(t.SelectRuns)
+					openRuns.SetTitle(t.OpenRuns)
+					copyLines.SetTitle(t.CopyLog)
+					showFile.SetTitle(t.ShowLog)
+					quit.SetTitle(t.Quit)
+					lg.Printf("language: %s", langLogWord(code))
+					if err := settings.Save(keep.dir, keep.set); err != nil {
+						lg.Printf("settings: could not save: %v", err)
+						go showFailure(lg, func(t lang.Texts) string { return langSaveFailure(t, err) })
+					}
 				case <-site.ClickedCh:
 					open(bridge.SiteOrigin + "/")
 				case <-backups.ClickedCh:
@@ -313,10 +352,10 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 					if rl.folder == nil {
 						break
 					}
-					picker.pick("Choose the runs folder", rl.folder.Dir(), func(dir string, ok bool, err error) {
+					picker.pick(texts().ChooseRuns, rl.folder.Dir(), func(dir string, ok bool, err error) {
 						if err != nil {
 							lg.Printf("runs folder: could not open the picker: %v", err)
-							showFailure(lg, pickFailure(err)) // on the picker's goroutine: the menu keeps working
+							showFailure(lg, func(t lang.Texts) string { return pickFailure(t, err) }) // on the picker's goroutine: the menu keeps working
 							return
 						}
 						if ok {
@@ -339,7 +378,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 					keep.set.RunsDir = storedRunsDir(dir, rl.def)
 					if err := settings.Save(keep.dir, keep.set); err != nil {
 						lg.Printf("settings: could not save: %v", err)
-						go showFailure(lg, runsSaveFailure(err))
+						go showFailure(lg, func(t lang.Texts) string { return runsSaveFailure(t, err) })
 					}
 				case <-openRuns.ClickedCh:
 					if rl.folder == nil {
@@ -347,7 +386,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 					}
 					if err := rl.folder.Make(); err != nil {
 						lg.Printf("runs folder: could not make it: %s", failureReason(err))
-						go showFailure(lg, openRunsFailure(err)) // the box waits for OK; the menu keeps working
+						go showFailure(lg, func(t lang.Texts) string { return openRunsFailure(t, err) }) // the box waits for OK; the menu keeps working
 						break
 					}
 					open(rl.folder.Dir())

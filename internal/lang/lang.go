@@ -1,0 +1,105 @@
+// Package lang holds the program's texts in each of its languages, and picks the language. It
+// makes no Windows calls.
+//
+// The languages, their codes, their names and their order are those of the website (LANGS in its
+// js/i18n.js). The log is not translated: it is always in English.
+package lang
+
+import "strings"
+
+// Lang is one language: its code (the website's), its name in the language itself, its texts.
+type Lang struct {
+	Code  string
+	Name  string
+	Texts Texts
+}
+
+// Texts are the texts a player reads. A comment names what a text's %s and %d stand for; every
+// translation has them in that order.
+type Texts struct {
+	// The tray menu.
+	GameUnknown   string
+	GameRunning   string
+	GameClosed    string
+	DrivingKept   string // minutes
+	StartWithWin  string
+	Language      string
+	SystemDefault string
+	OpenSite      string
+	OpenBackups   string
+	SelectRuns    string
+	OpenRuns      string
+	CopyLog       string
+	ShowLog       string
+	Quit          string
+
+	// The window of the minutes kept.
+	KeepLabel string
+	KeepNote1 string
+	KeepNote2 string
+	OK        string
+	Cancel    string
+
+	// The folder picker's title.
+	ChooseRuns string
+
+	// Boxes.
+	AlreadyRunning string // the program's name
+	LogCopied      string
+	Help           string
+
+	// Warning boxes. A reason is Windows' own text, without its final full stop.
+	UnrecognizedOne  string // the option
+	UnrecognizedMore string // the options
+	NotStarted       string // the reason
+	NoSaveFolder     string // the reason
+	NoBackupsFolder  string // the reason
+	PortsInUse       string // the program's name, three port numbers
+	NotCopied        string // the reason, the log file's path
+	NoExplorer       string // the reason, the log file's path
+	MinutesNotSaved  string // the reason, the minutes
+	RunsNotSaved     string // the reason
+	LanguageNotSaved string // the reason
+	StartNotChanged  string // the reason
+	PickerNotOpened  string // the reason
+	RunsNotOpened    string // the reason
+}
+
+// All are the languages, English first, in the order of the menu.
+func All() []Lang {
+	return []Lang{
+		{"en", "English", English},
+		{"es", "Español", spanish},
+		{"ja", "日本語", japanese},
+		{"fr", "Français", french},
+		{"de", "Deutsch", german},
+		{"it", "Italiano", italian},
+		{"zh", "简体中文", chinese},
+	}
+}
+
+// Known reports whether code is one of the languages' codes.
+func Known(code string) bool {
+	for _, l := range All() {
+		if l.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+// Pick gives the language to use: the chosen one, or for "" the first of the system's languages
+// that the program has, or English. Only the part of a system language before the "-" counts, so
+// any Chinese gets Simplified Chinese, as on the website.
+func Pick(chosen string, system []string) Lang {
+	all := All()
+	for _, code := range append([]string{chosen}, system...) {
+		code, _, _ = strings.Cut(code, "-")
+		for _, l := range all {
+			if strings.EqualFold(l.Code, code) {
+				return l
+			}
+		}
+	}
+	return all[0]
+}
