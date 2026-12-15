@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-const testParent = `Software\ACR Car Lab Companion Test`
+const testParent = `Software\ACR Setup Studio Companion Test`
 
 // testEntry gives an entry under private test keys, with an empty Approved field; the real
 // Run and StartupApproved keys are never used.
@@ -101,7 +101,7 @@ func rawValue(t *testing.T, e Entry) string {
 
 func TestDefault(t *testing.T) {
 	d := Default()
-	if d.Key != `Software\Microsoft\Windows\CurrentVersion\Run` || d.Name != "ACR Car Lab Companion" ||
+	if d.Key != `Software\Microsoft\Windows\CurrentVersion\Run` || d.Name != "ACR Setup Studio Companion" ||
 		d.Approved != `Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run` {
 		t.Fatalf("got %+v", d)
 	}

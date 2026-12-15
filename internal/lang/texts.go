@@ -9,7 +9,7 @@ var English = Texts{
 	StartWithWin:  "Start with Windows",
 	Language:      "Language",
 	SystemDefault: "System default",
-	OpenSite:      "Open ACR Car Lab",
+	OpenSite:      "Open ACR Setup Studio",
 	OpenBackups:   "Open the backups folder",
 	SelectRuns:    "Select runs folder…",
 	OpenRuns:      "Open the runs folder",
@@ -27,14 +27,14 @@ var English = Texts{
 
 	AlreadyRunning: "%s is already running. Its icon is next to the clock. If you do not see it, click the small arrow (^) next to the clock.",
 	LogCopied:      "The recent log lines are copied. Paste them into your message.",
-	Help: "Usage: acr-car-lab-companion.exe [options]\n" +
+	Help: "Usage: acr-setup-studio-companion.exe [options]\n" +
 		"\n" +
 		"Options:\n" +
 		"  --dev     Also answer pages served from localhost.\n" +
 		"  --help    Show this message.",
 
-	UnrecognizedOne:  "Unrecognized option: %s. Run acr-car-lab-companion.exe --help to see the supported options.",
-	UnrecognizedMore: "Unrecognized options: %s. Run acr-car-lab-companion.exe --help to see the supported options.",
+	UnrecognizedOne:  "Unrecognized option: %s. Run acr-setup-studio-companion.exe --help to see the supported options.",
+	UnrecognizedMore: "Unrecognized options: %s. Run acr-setup-studio-companion.exe --help to see the supported options.",
 	NotStarted:       "Could not start: %s",
 	NoSaveFolder:     "Could not find the game's save folder: %s",
 	NoBackupsFolder:  "Could not find the backups folder: %s",
@@ -57,7 +57,7 @@ var spanish = Texts{
 	StartWithWin:  "Iniciar con Windows",
 	Language:      "Idioma",
 	SystemDefault: "Predeterminado del sistema",
-	OpenSite:      "Abrir ACR Car Lab",
+	OpenSite:      "Abrir ACR Setup Studio",
 	OpenBackups:   "Abrir la carpeta de copias de seguridad",
 	SelectRuns:    "Seleccionar carpeta de pasadas…",
 	OpenRuns:      "Abrir la carpeta de pasadas",
@@ -75,14 +75,14 @@ var spanish = Texts{
 
 	AlreadyRunning: "%s ya está abierto. Su icono está junto al reloj. Si no lo ves, haz clic en la flecha pequeña (^) que hay junto al reloj.",
 	LogCopied:      "Las últimas líneas del registro están copiadas. Pégalas en tu mensaje.",
-	Help: "Uso: acr-car-lab-companion.exe [opciones]\n" +
+	Help: "Uso: acr-setup-studio-companion.exe [opciones]\n" +
 		"\n" +
 		"Opciones:\n" +
 		"  --dev     Responde también a páginas servidas desde localhost.\n" +
 		"  --help    Muestra este mensaje.",
 
-	UnrecognizedOne:  "Opción no reconocida: %s. Ejecuta acr-car-lab-companion.exe --help para ver las opciones disponibles.",
-	UnrecognizedMore: "Opciones no reconocidas: %s. Ejecuta acr-car-lab-companion.exe --help para ver las opciones disponibles.",
+	UnrecognizedOne:  "Opción no reconocida: %s. Ejecuta acr-setup-studio-companion.exe --help para ver las opciones disponibles.",
+	UnrecognizedMore: "Opciones no reconocidas: %s. Ejecuta acr-setup-studio-companion.exe --help para ver las opciones disponibles.",
 	NotStarted:       "No se ha podido iniciar: %s",
 	NoSaveFolder:     "No se ha encontrado la carpeta de guardado del juego: %s",
 	NoBackupsFolder:  "No se ha encontrado la carpeta de copias de seguridad: %s",
@@ -105,7 +105,7 @@ var japanese = Texts{
 	StartWithWin:  "Windowsの起動時に自動で起動",
 	Language:      "言語",
 	SystemDefault: "システムの既定",
-	OpenSite:      "ACR Car Labを開く",
+	OpenSite:      "ACR Setup Studioを開く",
 	OpenBackups:   "バックアップフォルダーを開く",
 	SelectRuns:    "走行フォルダーを選択…",
 	OpenRuns:      "走行フォルダーを開く",
@@ -123,14 +123,14 @@ var japanese = Texts{
 
 	AlreadyRunning: "%sはすでに起動しています。アイコンは時計の横にあります。見えない場合は、時計の横の小さな矢印（^）をクリックしてください。",
 	LogCopied:      "最近のログをコピーしました。メッセージに貼り付けてください。",
-	Help: "使い方：acr-car-lab-companion.exe [オプション]\n" +
+	Help: "使い方：acr-setup-studio-companion.exe [オプション]\n" +
 		"\n" +
 		"オプション：\n" +
 		"  --dev     localhostから配信されるページにも応答します。\n" +
 		"  --help    このメッセージを表示します。",
 
-	UnrecognizedOne:  "不明なオプションです：%s。使用できるオプションは acr-car-lab-companion.exe --help で確認できます。",
-	UnrecognizedMore: "不明なオプションです：%s。使用できるオプションは acr-car-lab-companion.exe --help で確認できます。",
+	UnrecognizedOne:  "不明なオプションです：%s。使用できるオプションは acr-setup-studio-companion.exe --help で確認できます。",
+	UnrecognizedMore: "不明なオプションです：%s。使用できるオプションは acr-setup-studio-companion.exe --help で確認できます。",
 	NotStarted:       "起動できませんでした：%s",
 	NoSaveFolder:     "ゲームのセーブフォルダーが見つかりませんでした：%s",
 	NoBackupsFolder:  "バックアップフォルダーが見つかりませんでした：%s",
@@ -154,7 +154,7 @@ var french = Texts{
 	StartWithWin:  "Lancer au démarrage de Windows",
 	Language:      "Langue",
 	SystemDefault: "Langue du système",
-	OpenSite:      "Ouvrir ACR Car Lab",
+	OpenSite:      "Ouvrir ACR Setup Studio",
 	OpenBackups:   "Ouvrir le dossier des copies de sauvegarde",
 	SelectRuns:    "Choisir le dossier des passages…",
 	OpenRuns:      "Ouvrir le dossier des passages",
@@ -172,14 +172,14 @@ var french = Texts{
 
 	AlreadyRunning: "%s est déjà ouvert. Son icône est à côté de l'horloge. Si vous ne la voyez pas, cliquez sur la petite flèche (^) à côté de l'horloge.",
 	LogCopied:      "Les dernières lignes du journal sont copiées. Collez-les dans votre message.",
-	Help: "Utilisation : acr-car-lab-companion.exe [options]\n" +
+	Help: "Utilisation : acr-setup-studio-companion.exe [options]\n" +
 		"\n" +
 		"Options :\n" +
 		"  --dev     Répond aussi aux pages servies depuis localhost.\n" +
 		"  --help    Affiche ce message.",
 
-	UnrecognizedOne:  "Option non reconnue : %s. Lancez acr-car-lab-companion.exe --help pour voir les options possibles.",
-	UnrecognizedMore: "Options non reconnues : %s. Lancez acr-car-lab-companion.exe --help pour voir les options possibles.",
+	UnrecognizedOne:  "Option non reconnue : %s. Lancez acr-setup-studio-companion.exe --help pour voir les options possibles.",
+	UnrecognizedMore: "Options non reconnues : %s. Lancez acr-setup-studio-companion.exe --help pour voir les options possibles.",
 	NotStarted:       "Impossible de démarrer : %s",
 	NoSaveFolder:     "Le dossier de sauvegarde du jeu est introuvable : %s",
 	NoBackupsFolder:  "Le dossier des copies de sauvegarde est introuvable : %s",
@@ -202,7 +202,7 @@ var german = Texts{
 	StartWithWin:  "Mit Windows starten",
 	Language:      "Sprache",
 	SystemDefault: "Systemsprache",
-	OpenSite:      "ACR Car Lab öffnen",
+	OpenSite:      "ACR Setup Studio öffnen",
 	OpenBackups:   "Sicherungsordner öffnen",
 	SelectRuns:    "Fahrtenordner auswählen…",
 	OpenRuns:      "Fahrtenordner öffnen",
@@ -220,14 +220,14 @@ var german = Texts{
 
 	AlreadyRunning: "%s läuft bereits. Das Symbol ist neben der Uhr. Wenn du es nicht siehst, klicke auf den kleinen Pfeil (^) neben der Uhr.",
 	LogCopied:      "Die letzten Protokollzeilen sind kopiert. Füge sie in deine Nachricht ein.",
-	Help: "Aufruf: acr-car-lab-companion.exe [Optionen]\n" +
+	Help: "Aufruf: acr-setup-studio-companion.exe [Optionen]\n" +
 		"\n" +
 		"Optionen:\n" +
 		"  --dev     Antwortet auch Seiten, die von localhost kommen.\n" +
 		"  --help    Zeigt diese Meldung an.",
 
-	UnrecognizedOne:  "Unbekannte Option: %s. Starte acr-car-lab-companion.exe --help, um die möglichen Optionen zu sehen.",
-	UnrecognizedMore: "Unbekannte Optionen: %s. Starte acr-car-lab-companion.exe --help, um die möglichen Optionen zu sehen.",
+	UnrecognizedOne:  "Unbekannte Option: %s. Starte acr-setup-studio-companion.exe --help, um die möglichen Optionen zu sehen.",
+	UnrecognizedMore: "Unbekannte Optionen: %s. Starte acr-setup-studio-companion.exe --help, um die möglichen Optionen zu sehen.",
 	NotStarted:       "Start nicht möglich: %s",
 	NoSaveFolder:     "Der Speicherordner des Spiels wurde nicht gefunden: %s",
 	NoBackupsFolder:  "Der Sicherungsordner wurde nicht gefunden: %s",
@@ -250,7 +250,7 @@ var italian = Texts{
 	StartWithWin:  "Avvia con Windows",
 	Language:      "Lingua",
 	SystemDefault: "Lingua di sistema",
-	OpenSite:      "Apri ACR Car Lab",
+	OpenSite:      "Apri ACR Setup Studio",
 	OpenBackups:   "Apri la cartella delle copie di sicurezza",
 	SelectRuns:    "Seleziona la cartella dei passaggi…",
 	OpenRuns:      "Apri la cartella dei passaggi",
@@ -268,14 +268,14 @@ var italian = Texts{
 
 	AlreadyRunning: "%s è già aperto. La sua icona è accanto all'orologio. Se non la vedi, fai clic sulla piccola freccia (^) accanto all'orologio.",
 	LogCopied:      "Le ultime righe del registro sono copiate. Incollale nel tuo messaggio.",
-	Help: "Uso: acr-car-lab-companion.exe [opzioni]\n" +
+	Help: "Uso: acr-setup-studio-companion.exe [opzioni]\n" +
 		"\n" +
 		"Opzioni:\n" +
 		"  --dev     Risponde anche alle pagine servite da localhost.\n" +
 		"  --help    Mostra questo messaggio.",
 
-	UnrecognizedOne:  "Opzione non riconosciuta: %s. Esegui acr-car-lab-companion.exe --help per vedere le opzioni disponibili.",
-	UnrecognizedMore: "Opzioni non riconosciute: %s. Esegui acr-car-lab-companion.exe --help per vedere le opzioni disponibili.",
+	UnrecognizedOne:  "Opzione non riconosciuta: %s. Esegui acr-setup-studio-companion.exe --help per vedere le opzioni disponibili.",
+	UnrecognizedMore: "Opzioni non riconosciute: %s. Esegui acr-setup-studio-companion.exe --help per vedere le opzioni disponibili.",
 	NotStarted:       "Impossibile avviare il programma: %s",
 	NoSaveFolder:     "Impossibile trovare la cartella dei salvataggi del gioco: %s",
 	NoBackupsFolder:  "Impossibile trovare la cartella delle copie di sicurezza: %s",
@@ -298,7 +298,7 @@ var chinese = Texts{
 	StartWithWin:  "随 Windows 启动",
 	Language:      "语言",
 	SystemDefault: "系统默认",
-	OpenSite:      "打开 ACR Car Lab",
+	OpenSite:      "打开 ACR Setup Studio",
 	OpenBackups:   "打开备份文件夹",
 	SelectRuns:    "选择行驶文件夹…",
 	OpenRuns:      "打开行驶文件夹",
@@ -316,14 +316,14 @@ var chinese = Texts{
 
 	AlreadyRunning: "%s 已在运行。它的图标在时钟旁边。如果看不到，请点击时钟旁边的小箭头（^）。",
 	LogCopied:      "已复制最近的日志。请将其粘贴到你的消息中。",
-	Help: "用法：acr-car-lab-companion.exe [选项]\n" +
+	Help: "用法：acr-setup-studio-companion.exe [选项]\n" +
 		"\n" +
 		"选项：\n" +
 		"  --dev     同时响应来自 localhost 的页面。\n" +
 		"  --help    显示此消息。",
 
-	UnrecognizedOne:  "无法识别的选项：%s。运行 acr-car-lab-companion.exe --help 可查看支持的选项。",
-	UnrecognizedMore: "无法识别的选项：%s。运行 acr-car-lab-companion.exe --help 可查看支持的选项。",
+	UnrecognizedOne:  "无法识别的选项：%s。运行 acr-setup-studio-companion.exe --help 可查看支持的选项。",
+	UnrecognizedMore: "无法识别的选项：%s。运行 acr-setup-studio-companion.exe --help 可查看支持的选项。",
 	NotStarted:       "无法启动：%s",
 	NoSaveFolder:     "找不到游戏的存档文件夹：%s",
 	NoBackupsFolder:  "找不到备份文件夹：%s",

@@ -16,13 +16,13 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/runs"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/runs"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/telemetry"
 )
 
 const Protocol = 1
-const AppName = "acr-car-lab-companion"
-const SiteOrigin = "https://acr-car-lab.fredmayor.me"
+const AppName = "acr-setup-studio-companion"
+const SiteOrigin = "https://acr-setup-studio.fredmayor.me"
 
 // Ports are the ports the app tries, in order; the page tries the same ones.
 var Ports = []int{48620, 48621, 48622}

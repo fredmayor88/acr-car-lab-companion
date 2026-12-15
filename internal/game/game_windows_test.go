@@ -32,11 +32,11 @@ func TestDefaultRunsDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultRunsDir: %v", err)
 	}
-	if !filepath.IsAbs(dir) || !strings.HasSuffix(dir, `\ACR Car Lab\Runs`) {
-		t.Fatalf("DefaultRunsDir = %q; want an absolute path ending in \\ACR Car Lab\\Runs", dir)
+	if !filepath.IsAbs(dir) || !strings.HasSuffix(dir, `\ACR Setup Studio\Runs`) {
+		t.Fatalf("DefaultRunsDir = %q; want an absolute path ending in \\ACR Setup Studio\\Runs", dir)
 	}
 	docs, err := DocumentsDir()
-	if err != nil || dir != filepath.Join(docs, "ACR Car Lab", "Runs") {
+	if err != nil || dir != filepath.Join(docs, "ACR Setup Studio", "Runs") {
 		t.Fatalf("DocumentsDir = %q, %v; DefaultRunsDir = %q", docs, err, dir)
 	}
 }
@@ -56,11 +56,11 @@ func TestDirs(t *testing.T) {
 		t.Fatalf("SaveDir = %q, %v", save, err)
 	}
 	app, err := AppDir()
-	if err != nil || app != `C:\X\ACR Car Lab Companion` {
+	if err != nil || app != `C:\X\ACR Setup Studio Companion` {
 		t.Fatalf("AppDir = %q, %v", app, err)
 	}
 	backup, err := BackupDir()
-	if err != nil || backup != `C:\X\ACR Car Lab Companion\Backups` {
+	if err != nil || backup != `C:\X\ACR Setup Studio Companion\Backups` {
 		t.Fatalf("BackupDir = %q, %v", backup, err)
 	}
 }

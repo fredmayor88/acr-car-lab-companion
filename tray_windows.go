@@ -14,16 +14,16 @@ import (
 	"fyne.io/systray"
 	"golang.org/x/sys/windows"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/appicon"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/autostart"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/bridge"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/keepwindow"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/lang"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/runs"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/settings"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/appicon"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/applog"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/autostart"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/bridge"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/game"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/keepwindow"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/lang"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/runs"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/settings"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/telemetry"
 )
 
 func messageBox(text string, failure bool) {

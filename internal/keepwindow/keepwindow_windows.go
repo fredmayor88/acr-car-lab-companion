@@ -14,8 +14,8 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/lang"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/lang"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/telemetry"
 )
 
 var (
@@ -125,7 +125,7 @@ const (
 	errClassExists    = 1410
 	windowStyle       = wsCaption | wsSysMenu // fixed size: no sizing border, no minimize or maximize box
 	windowExStyle     = wsExControlParent
-	className         = "ACRCarLabCompanionKeepWindow"
+	className         = "ACRSetupStudioCompanionKeepWindow"
 	perMonitorAwareV2 = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, (HANDLE)-4
 
 	actCtxResourceNameValid = 0x0008      // ACTCTX_FLAG_RESOURCE_NAME_VALID

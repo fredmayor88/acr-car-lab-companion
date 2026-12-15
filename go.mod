@@ -1,4 +1,4 @@
-module github.com/fredmayor88/acr-car-lab-companion
+module github.com/fredmayor88/acr-setup-studio-companion
 
 go 1.27.4
 

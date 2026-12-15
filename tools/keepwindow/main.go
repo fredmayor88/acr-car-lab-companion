@@ -15,10 +15,10 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/appicon"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/keepwindow"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/lang"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/appicon"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/keepwindow"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/lang"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/telemetry"
 )
 
 func main() {
@@ -51,7 +51,7 @@ func run(args []string) int {
 	}
 	done := make(chan result, 1)
 	w := &keepwindow.Window{
-		Title: "ACR Car Lab Companion",
+		Title: "ACR Setup Studio Companion",
 		Icon:  appicon.ICO,
 		Log:   func(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...) },
 	}

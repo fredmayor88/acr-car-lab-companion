@@ -1,16 +1,16 @@
-# ACR Car Lab Companion
+# ACR Setup Studio Companion
 
-A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It lets the Setups tab save a setup directly into Assetto Corsa Rally, and replay your recent driving on the car's suspension in 3D. You do not need to open or copy files by hand.
+A small Windows program for [ACR Setup Studio](https://acr-setup-studio.fredmayor.me). It lets the Setups tab save a setup directly into Assetto Corsa Rally, and replay your recent driving on the car's suspension in 3D. You do not need to open or copy files by hand.
 
 ## What it does
 
 - It runs next to the clock as an icon. If you do not see it, click the small arrow (^) next to the clock. It has no window.
 - It listens only on this PC (127.0.0.1, ports 48620, 48621 and 48622).
-- It answers only the page https://acr-car-lab.fredmayor.me. Your browser tells the program which site a request comes from, and a site cannot change that. The program refuses requests from every other site.
+- It answers only the page https://acr-setup-studio.fredmayor.me. Your browser tells the program which site a request comes from, and a site cannot change that. The program refuses requests from every other site.
 - It reads and replaces one file of the game: `%LOCALAPPDATA%\acr\Saved\SaveGames\CarSetupsDataSaveSlot.sav`. This is the game's file with your setups.
 - It does not write this file while the game (`acr.exe`) is open.
 - It keeps a backup of this file before every write.
-- It keeps the runs you save in the runs folder: `Documents\ACR Car Lab\Runs` unless you choose another folder. It makes this folder when it starts. It reads and writes only files there whose name ends in `.acrdrive`. It never replaces or deletes a file there: when a name is taken, it adds ` (2)`, ` (3)` and so on. During a save it puts a temporary file `.run-*.tmp` in the folder, then renames it.
+- It keeps the runs you save in the runs folder: `Documents\ACR Setup Studio\Runs` unless you choose another folder. It makes this folder when it starts. It reads and writes only files there whose name ends in `.acrdrive`. It never replaces or deletes a file there: when a name is taken, it adds ` (2)`, ` (3)` and so on. During a save it puts a temporary file `.run-*.tmp` in the folder, then renames it.
 - While the game is open, it reads the game's live driving data and keeps the newest minutes of it in memory, so the page can replay a run. See "What the app reads while the game is open" below.
 - It never connects to the internet.
 - This protects the save file and the runs folder from other websites, not from programs on your PC. A program on your PC could pretend to be the page. But such a program can already change these files directly, so the companion gives it nothing new.
@@ -27,35 +27,35 @@ A small Windows program for [ACR Car Lab](https://acr-car-lab.fredmayor.me). It 
 
 ## What the app reads while the game is open
 
-While the game is open, the program reads the game's live driving data (speed, steering, pedals, tyres and so on) and the stage clock. The game updates it about 333 times a second. The program keeps the newest 25 minutes of driving, in memory only: older driving is dropped as new driving comes in. Only driving counts: time in the menus, in a pause or with the game closed drops nothing. A run from an hour ago is still there, as long as you have not driven more than the kept minutes since. You can set 15 to 60 minutes: right-click the icon next to the clock and choose **Driving kept**. When you close the program, the data is gone. The program writes a run to disk only when you press **Save…** in the page, into the runs folder: `Documents\ACR Car Lab\Runs` unless you choose another folder (see "Tray menu" below).
+While the game is open, the program reads the game's live driving data (speed, steering, pedals, tyres and so on) and the stage clock. The game updates it about 333 times a second. The program keeps the newest 25 minutes of driving, in memory only: older driving is dropped as new driving comes in. Only driving counts: time in the menus, in a pause or with the game closed drops nothing. A run from an hour ago is still there, as long as you have not driven more than the kept minutes since. You can set 15 to 60 minutes: right-click the icon next to the clock and choose **Driving kept**. When you close the program, the data is gone. The program writes a run to disk only when you press **Save…** in the page, into the runs folder: `Documents\ACR Setup Studio\Runs` unless you choose another folder (see "Tray menu" below).
 
-The data does not leave your PC. If Windows keeps your Documents folder in OneDrive, OneDrive uploads the saved runs like your other documents. The program only answers the page https://acr-car-lab.fredmayor.me, on this PC, with the same checks as for the save file. The program does not read what the data means; the page does. The program does not read your player name.
+The data does not leave your PC. If Windows keeps your Documents folder in OneDrive, OneDrive uploads the saved runs like your other documents. The program only answers the page https://acr-setup-studio.fredmayor.me, on this PC, with the same checks as for the save file. The program does not read what the data means; the page does. The program does not read your player name.
 
 While the game is open, this costs about 1% of one processor core, and a little more for a moment while the page loads a long run. When the game is closed, it does nothing.
 
 ## Get it and start it
 
-1. Open https://github.com/fredmayor88/acr-car-lab-companion/releases/latest.
-2. Download `acr-car-lab-companion.exe`.
+1. Open https://github.com/fredmayor88/acr-setup-studio-companion/releases/latest.
+2. Download `acr-setup-studio-companion.exe`.
 3. Start the exe. The program is not code-signed, so Windows shows "Windows protected your PC" the first time. Click **More info**, then **Run anyway**.
 4. An icon appears next to the clock. If you do not see it, click the small arrow (^) next to the clock. The program is running. When it has started, it plays a short sound.
 
 ### Optional: check the download
 
-The release also has the file `acr-car-lab-companion.exe.sha256`. To check that your download is the released file, download that file too, then run this in PowerShell in the folder of the exe:
+The release also has the file `acr-setup-studio-companion.exe.sha256`. To check that your download is the released file, download that file too, then run this in PowerShell in the folder of the exe:
 
 ```
-Get-FileHash .\acr-car-lab-companion.exe -Algorithm SHA256
+Get-FileHash .\acr-setup-studio-companion.exe -Algorithm SHA256
 ```
 
-The letters and digits must be the same as the hash in `acr-car-lab-companion.exe.sha256`. Upper case and lower case do not matter.
+The letters and digits must be the same as the hash in `acr-setup-studio-companion.exe.sha256`. Upper case and lower case do not matter.
 
 ## Use it
 
 ### Save a setup
 
 1. Start the program.
-2. Open the Setups tab of a car on https://acr-car-lab.fredmayor.me.
+2. Open the Setups tab of a car on https://acr-setup-studio.fredmayor.me.
 3. Press **Connect**. The page now reads your setups from the game.
 4. Make your setup and press **Save setup…**. Give it a name, choose the stage and the surface, and press **Save**.
 5. The game must be closed when you save. If it is running, the page refuses and tells you.
@@ -87,7 +87,7 @@ In a browser that cannot reach the program, the page can still list the setups o
 Before every write, the program copies the current file to:
 
 ```
-%LOCALAPPDATA%\ACR Car Lab Companion\Backups
+%LOCALAPPDATA%\ACR Setup Studio Companion\Backups
 ```
 
 The file name is `CarSetupsDataSaveSlot_YYYY-MM-DD_HH-MM-SS.sav`. If that name exists, the program adds `-2`, `-3` and so on before `.sav`.
@@ -102,12 +102,12 @@ To put a backup back:
 
 Click the icon to see:
 
-- **ACR Car Lab Companion** and the version number (not clickable)
+- **ACR Setup Studio Companion** and the version number (not clickable)
 - **Game: running**, **Game: closed** or **Game: unknown** (not clickable)
 - **Driving kept: 25 minutes…**: opens a small window where you set how many minutes of driving the program keeps, from 15 to 60
 - **Start with Windows**: when checked, the program starts when you sign in to Windows. If you move the exe or replace it with a newer one under another name, check **Start with Windows** again. If you turn the program off in the Startup apps list of Windows, the line shows unchecked.
 - **Language**: opens the list of languages (see "Languages" below)
-- **Open ACR Car Lab**: opens the site in your browser
+- **Open ACR Setup Studio**: opens the site in your browser
 - **Open the backups folder**: opens the folder above
 - **Select runs folder…**: opens the Windows folder picker, where you choose another folder for saved runs. The runs saved before stay in the old folder.
 - **Open the runs folder**: opens the runs folder
@@ -121,16 +121,16 @@ The app is in English, Spanish, Japanese, French, German, Italian and Simplified
 
 ## If something goes wrong
 
-The app keeps a log in `%LOCALAPPDATA%\ACR Car Lab Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. It records the names of the run files you save and open. It never records the runs folder you chose. Paths inside your user folder are written as `%LOCALAPPDATA%`, `%USERPROFILE%` or `%DOCUMENTS%`, so the log does not carry your Windows user name. The settings (the minutes of driving kept, the runs folder and the language) are kept in `%LOCALAPPDATA%\ACR Car Lab Companion\settings.json`.
+The app keeps a log in `%LOCALAPPDATA%\ACR Setup Studio Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. It records the names of the run files you save and open. It never records the runs folder you chose. Paths inside your user folder are written as `%LOCALAPPDATA%`, `%USERPROFILE%` or `%DOCUMENTS%`, so the log does not carry your Windows user name. The settings (the minutes of driving kept, the runs folder and the language) are kept in `%LOCALAPPDATA%\ACR Setup Studio Companion\settings.json`.
 
-To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-car-lab-companion/issues. To look at the file yourself, choose **Show the log file in Explorer** in the same menu.
+To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-setup-studio-companion/issues. To look at the file yourself, choose **Show the log file in Explorer** in the same menu.
 
 ## Build from source
 
 You need Go 1.27.4 or newer, on Windows.
 
 ```
-go build -ldflags "-H=windowsgui -s -w" -o acr-car-lab-companion.exe .
+go build -ldflags "-H=windowsgui -s -w" -o acr-setup-studio-companion.exe .
 go test ./...
 ```
 

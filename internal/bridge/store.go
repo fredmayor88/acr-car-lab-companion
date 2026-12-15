@@ -1,4 +1,4 @@
-// Package bridge serves the game's setups save file to the ACR Car Lab web page.
+// Package bridge serves the game's setups save file to the ACR Setup Studio web page.
 package bridge
 
 import (

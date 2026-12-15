@@ -13,8 +13,8 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/lang"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/game"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/lang"
 )
 
 func TestParseArgs(t *testing.T) {
@@ -48,12 +48,12 @@ func TestParseArgs(t *testing.T) {
 
 func TestUnrecognizedText(t *testing.T) {
 	got := unrecognized(lang.English, []string{"--nope"})
-	want := "Unrecognized option: --nope. Run acr-car-lab-companion.exe --help to see the supported options."
+	want := "Unrecognized option: --nope. Run acr-setup-studio-companion.exe --help to see the supported options."
 	if got != want {
 		t.Fatalf("one:\ngot  %q\nwant %q", got, want)
 	}
 	got = unrecognized(lang.English, []string{"--nope", "--other"})
-	want = "Unrecognized options: --nope --other. Run acr-car-lab-companion.exe --help to see the supported options."
+	want = "Unrecognized options: --nope --other. Run acr-setup-studio-companion.exe --help to see the supported options."
 	if got != want {
 		t.Fatalf("several:\ngot  %q\nwant %q", got, want)
 	}
@@ -61,9 +61,9 @@ func TestUnrecognizedText(t *testing.T) {
 
 func TestHelpText(t *testing.T) {
 	got := helpText(lang.English, "0.2.0")
-	want := "ACR Car Lab Companion 0.2.0\n" +
+	want := "ACR Setup Studio Companion 0.2.0\n" +
 		"\n" +
-		"Usage: acr-car-lab-companion.exe [options]\n" +
+		"Usage: acr-setup-studio-companion.exe [options]\n" +
 		"\n" +
 		"Options:\n" +
 		"  --dev     Also answer pages served from localhost.\n" +
@@ -126,7 +126,7 @@ func TestOpenRunsFailureText(t *testing.T) {
 func TestClipText(t *testing.T) {
 	recent := "2026-12-07 09:05:03 started version=0.2.0 port=48620 dev=false\n2026-12-07 09:05:04 quit\n"
 	got := clipText("0.2.0", "10.0.26200", recent)
-	want := "ACR Car Lab Companion 0.2.0 on Windows 10.0.26200\n" + recent
+	want := "ACR Setup Studio Companion 0.2.0 on Windows 10.0.26200\n" + recent
 	if got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
@@ -136,13 +136,13 @@ func TestClipText(t *testing.T) {
 }
 
 func TestExplorerTarget(t *testing.T) {
-	p := `C:\X\ACR Car Lab Companion\companion.log`
+	p := `C:\X\ACR Setup Studio Companion\companion.log`
 	file, params := explorerTarget(p, true)
-	if file != "explorer.exe" || params != `/select,"C:\X\ACR Car Lab Companion\companion.log"` {
+	if file != "explorer.exe" || params != `/select,"C:\X\ACR Setup Studio Companion\companion.log"` {
 		t.Fatalf("file exists: got %q, %q", file, params)
 	}
 	file, params = explorerTarget(p, false)
-	if file != `C:\X\ACR Car Lab Companion` || params != "" {
+	if file != `C:\X\ACR Setup Studio Companion` || params != "" {
 		t.Fatalf("no file: got %q, %q", file, params)
 	}
 }
@@ -340,10 +340,10 @@ func TestSameDir(t *testing.T) {
 // The setting is empty when the chosen folder is the default one, so a later change of the
 // default (Documents moved to OneDrive, for example) is followed.
 func TestStoredRunsDir(t *testing.T) {
-	def := `C:\U\Documents\ACR Car Lab\Runs`
+	def := `C:\U\Documents\ACR Setup Studio\Runs`
 	cases := []struct{ chosen, def, want string }{
 		{def, def, ""},
-		{`c:\u\documents\acr car lab\runs\`, def, ""},
+		{`c:\u\documents\acr setup studio\runs\`, def, ""},
 		{`E:\Runs`, def, `E:\Runs`},
 		{`E:\Runs`, "", `E:\Runs`}, // the default is not known
 	}

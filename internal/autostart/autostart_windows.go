@@ -22,7 +22,7 @@ const RunKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 const ApprovedKey = `Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`
 
 // ValueName is the name of this program's value.
-const ValueName = "ACR Car Lab Companion"
+const ValueName = "ACR Setup Studio Companion"
 
 // Entry is a value named Name under the key Key, and the value of the same name under the
 // key Approved, all under HKEY_CURRENT_USER. An empty Approved means that key is never

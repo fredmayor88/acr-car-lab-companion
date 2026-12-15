@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/runs"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/runs"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/telemetry"
 )
 
 type rig struct {
@@ -126,7 +126,7 @@ func TestStatus(t *testing.T) {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}
 	want := map[string]any{
-		"name":     "acr-car-lab-companion",
+		"name":     "acr-setup-studio-companion",
 		"version":  "0.1.0",
 		"protocol": float64(1),
 		"game":     map[string]any{"running": false},
@@ -297,7 +297,7 @@ func TestOriginAndHost(t *testing.T) {
 		{"dev null origin", true, "null", "127.0.0.1:48620", 403},
 		{"evil origin", false, "https://evil.example", "127.0.0.1:48620", 403},
 		{"suffix origin", false, SiteOrigin + ".evil.example", "127.0.0.1:48620", 403},
-		{"http site", false, "http://acr-car-lab.fredmayor.me", "127.0.0.1:48620", 403},
+		{"http site", false, "http://acr-setup-studio.fredmayor.me", "127.0.0.1:48620", 403},
 		{"evil host", false, SiteOrigin, "evil.example:48620", 403},
 		{"wrong port host", false, SiteOrigin, "127.0.0.1:9999", 403},
 		{"localhost origin without dev", false, "http://localhost:8123", "127.0.0.1:48620", 403},

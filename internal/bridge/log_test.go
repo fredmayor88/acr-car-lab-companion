@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/runs"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/applog"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/runs"
 )
 
 const site = "origin=" + SiteOrigin + " host=127.0.0.1:48620"

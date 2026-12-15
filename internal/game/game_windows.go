@@ -36,7 +36,7 @@ func AppDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "ACR Car Lab Companion"), nil
+	return filepath.Join(dir, "ACR Setup Studio Companion"), nil
 }
 
 // BackupDir is the app's own backup folder.
@@ -58,14 +58,14 @@ func DocumentsDir() (string, error) {
 	return windows.KnownFolderPath(windows.FOLDERID_Documents, documentsFlags)
 }
 
-// DefaultRunsDir is the runs folder when the player has not chosen one: ACR Car Lab\Runs in
+// DefaultRunsDir is the runs folder when the player has not chosen one: ACR Setup Studio\Runs in
 // the user's Documents folder. It does not make the folder.
 func DefaultRunsDir() (string, error) {
 	docs, err := DocumentsDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(docs, "ACR Car Lab", "Runs"), nil
+	return filepath.Join(docs, "ACR Setup Studio", "Runs"), nil
 }
 
 // Running reports whether a process named acr.exe exists, in any letter case.

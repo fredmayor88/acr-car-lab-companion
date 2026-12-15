@@ -9,7 +9,7 @@ import (
 	"fyne.io/systray"
 	"golang.org/x/sys/windows"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/lang"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/lang"
 )
 
 // inUse are the texts of the language in use: set at start, and by the menu's Language list.

@@ -1,6 +1,6 @@
 //go:build windows
 
-// Command acr-car-lab-companion lets the ACR Car Lab web page read and write the game's setups save file.
+// Command acr-setup-studio-companion lets the ACR Setup Studio web page read and write the game's setups save file.
 package main
 
 import (
@@ -15,18 +15,18 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/bridge"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/lang"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/runs"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/settings"
-	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/applog"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/bridge"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/game"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/lang"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/runs"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/settings"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/telemetry"
 )
 
 var version = "dev"
 
-const title = "ACR Car Lab Companion"
+const title = "ACR Setup Studio Companion"
 
 func main() {
 	appDir, _ := game.AppDir() // on error "": the log does not open, and BackupDir below reports it
@@ -48,7 +48,7 @@ func main() {
 		os.Exit(0)
 	}
 
-	name, _ := windows.UTF16PtrFromString(`Local\acr-car-lab-companion`)
+	name, _ := windows.UTF16PtrFromString(`Local\acr-setup-studio-companion`)
 	mutex, err := windows.CreateMutex(nil, false, name)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {

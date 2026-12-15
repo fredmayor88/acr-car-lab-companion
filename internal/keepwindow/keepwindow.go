@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/telemetry"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/telemetry"
 )
 
 // Check is what OK does with the box's text, the window opened with current. A whole number from

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/appicon"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/appicon"
 )
 
 func TestCheck(t *testing.T) {

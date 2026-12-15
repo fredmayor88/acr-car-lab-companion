@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/applog"
 )
 
 const (
