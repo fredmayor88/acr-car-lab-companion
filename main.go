@@ -122,7 +122,7 @@ func main() {
 
 	playStartSound(lg) // only here: not for --help, a second start or a failure
 
-	runTray(ctx, backupDir, lg, keeper{rec: rec, dir: appDir, set: set}, runsTray{folder: folder, def: defRuns}, func() {
+	runTray(ctx, backupDir, lg, keeper{rec: rec, dir: appDir, set: set}, runsLines{folder: folder, def: defRuns}, func() {
 		stop()
 		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

@@ -54,7 +54,7 @@ type Config struct {
 	Now         func() time.Time // wall clock for StartedAt; nil = time.Now
 }
 
-// Stretch is a run of records without a gap.
+// Stretch is an unbroken series of records.
 type Stretch struct {
 	ID        int
 	FirstTime int64 // µs on the recorder's clock

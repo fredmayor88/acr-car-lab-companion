@@ -180,15 +180,15 @@ func storedRunsDir(chosen, def string) string {
 	return chosen
 }
 
-// runsTray is what the runs folder lines need: the folder (nil: the lines are disabled) and
+// runsLines is what the runs folder lines need: the folder (nil: the lines are disabled) and
 // the default folder ("" when it is not known).
-type runsTray struct {
+type runsLines struct {
 	folder *runs.Folder
 	def    string
 }
 
 // runTray shows the icon and blocks until Quit. onQuit runs once, before the icon goes.
-func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper, rt runsTray, onQuit func()) {
+func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper, rl runsLines, onQuit func()) {
 	systray.Run(func() {
 		systray.SetIcon(appicon.ICO)
 		systray.SetTooltip(title)
@@ -212,7 +212,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 		backups := systray.AddMenuItem("Open the backups folder", "")
 		runsLine := systray.AddMenuItem("Select runs folder…", "")
 		openRuns := systray.AddMenuItem("Open the runs folder", "")
-		if rt.folder == nil {
+		if rl.folder == nil {
 			runsLine.Disable()
 			openRuns.Disable()
 		}
@@ -310,10 +310,10 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 					os.MkdirAll(backupDir, 0o755)
 					open(backupDir)
 				case <-runsLine.ClickedCh:
-					if rt.folder == nil {
+					if rl.folder == nil {
 						break
 					}
-					picker.pick("Choose the runs folder", rt.folder.Dir(), func(dir string, ok bool, err error) {
+					picker.pick("Choose the runs folder", rl.folder.Dir(), func(dir string, ok bool, err error) {
 						if err != nil {
 							lg.Printf("runs folder: could not open the picker: %v", err)
 							showFailure(lg, pickFailure(err)) // on the picker's goroutine: the menu keeps working
@@ -327,30 +327,30 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 						}
 					})
 				case dir := <-chosen:
-					old := rt.folder.Dir()
+					old := rl.folder.Dir()
 					if sameDir(dir, old) {
 						break
 					}
-					rt.folder.SetDir(dir)
+					rl.folder.SetDir(dir)
 					lg.Printf("runs folder: changed") // never the path: it can hold the user name
-					if err := rt.folder.Make(); err != nil {
+					if err := rl.folder.Make(); err != nil {
 						lg.Printf("runs folder: could not make it: %s", failureReason(err))
 					}
-					keep.set.RunsDir = storedRunsDir(dir, rt.def)
+					keep.set.RunsDir = storedRunsDir(dir, rl.def)
 					if err := settings.Save(keep.dir, keep.set); err != nil {
 						lg.Printf("settings: could not save: %v", err)
 						go showFailure(lg, runsSaveFailure(err))
 					}
 				case <-openRuns.ClickedCh:
-					if rt.folder == nil {
+					if rl.folder == nil {
 						break
 					}
-					if err := rt.folder.Make(); err != nil {
+					if err := rl.folder.Make(); err != nil {
 						lg.Printf("runs folder: could not make it: %s", failureReason(err))
 						go showFailure(lg, openRunsFailure(err)) // the box waits for OK; the menu keeps working
 						break
 					}
-					open(rt.folder.Dir())
+					open(rl.folder.Dir())
 				case <-copyLines.ClickedCh:
 					go copyLog(lg) // its message box waits for OK; the menu keeps working
 				case <-showFile.ClickedCh:
