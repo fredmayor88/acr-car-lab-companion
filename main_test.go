@@ -148,6 +148,18 @@ func TestSaveFailureTextWrapped(t *testing.T) {
 	}
 }
 
+func TestStartFailureText(t *testing.T) {
+	got := startFailure(errors.New("access is denied."))
+	if want := "Could not change the start with Windows setting: access is denied."; got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+	denied := strings.TrimSuffix(windows.ERROR_ACCESS_DENIED.Error(), ".")
+	wrapped := fmt.Errorf("set: %w", &fs.PathError{Op: "open", Path: "x", Err: windows.ERROR_ACCESS_DENIED})
+	if got, want := startFailure(wrapped), "Could not change the start with Windows setting: "+denied+"."; got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
 func TestWinReason(t *testing.T) {
 	if got := winReason(windows.Errno(0)).Error(); got != "unknown error" {
 		t.Fatalf("Errno(0): got %q", got)

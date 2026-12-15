@@ -16,6 +16,7 @@ import (
 
 	"github.com/fredmayor88/acr-car-lab-companion/internal/appicon"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/applog"
+	"github.com/fredmayor88/acr-car-lab-companion/internal/autostart"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/bridge"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
 	"github.com/fredmayor88/acr-car-lab-companion/internal/keepwindow"
@@ -120,6 +121,16 @@ func saveFailure(err error, minutes int) string {
 	return fmt.Sprintf("Could not save the setting: %s. The program keeps %d minutes of driving until it is closed.", reason, minutes)
 }
 
+// startFailure is the text shown when the start with Windows setting cannot be changed or
+// read: the innermost cause, in plain words, as saveFailure gives it.
+func startFailure(err error) string {
+	for inner := errors.Unwrap(err); inner != nil; inner = errors.Unwrap(err) {
+		err = inner
+	}
+	reason := strings.TrimSuffix(winReason(err).Error(), ".") // Windows texts end in a full stop already
+	return fmt.Sprintf("Could not change the start with Windows setting: %s.", reason)
+}
+
 // runTray shows the icon and blocks until Quit. onQuit runs once, before the icon goes.
 func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper, onQuit func()) {
 	systray.Run(func() {
@@ -131,6 +142,15 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 		status := systray.AddMenuItem(gameLine(game.Running()), "")
 		status.Disable()
 		keepLine := systray.AddMenuItem(keepwindow.MenuLine(keep.set.KeepMinutes), "")
+		exe, exeErr := os.Executable()
+		startOn := false
+		if exeErr == nil {
+			var err error
+			if startOn, err = autostart.Default().Enabled(exe); err != nil {
+				lg.Printf("start with Windows: could not read it: %v", err)
+			}
+		}
+		startLine := systray.AddMenuItemCheckbox("Start with Windows", "", startOn)
 		site := systray.AddMenuItem("Open ACR Car Lab", "")
 		backups := systray.AddMenuItem("Open the backups folder", "")
 		copyLines := systray.AddMenuItem("Copy recent log lines", "")
@@ -179,6 +199,27 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 						// The box waits for OK; the menu keeps working.
 						lg.Printf("settings: could not save: %v", err)
 						go showFailure(lg, saveFailure(err, n))
+					}
+				case <-startLine.ClickedCh:
+					err := exeErr
+					if err == nil {
+						err = autostart.Default().Set(exe, !startLine.Checked())
+					}
+					var now bool
+					if err == nil {
+						now, err = autostart.Default().Enabled(exe)
+					}
+					if err != nil {
+						lg.Printf("start with Windows: %v", err)
+						go showFailure(lg, startFailure(err))
+						break
+					}
+					if now {
+						startLine.Check()
+						lg.Printf("start with Windows: on")
+					} else {
+						startLine.Uncheck()
+						lg.Printf("start with Windows: off")
 					}
 				case <-site.ClickedCh:
 					open(bridge.SiteOrigin + "/")
