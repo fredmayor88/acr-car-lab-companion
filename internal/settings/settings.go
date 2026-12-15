@@ -60,10 +60,11 @@ func Load(dir string) (Settings, error) {
 	if raw, ok := keys["drivesDir"]; ok {
 		var d *string
 		switch {
+		// The value is not in the error: a path can hold the Windows user name.
 		case json.Unmarshal(raw, &d) != nil:
-			problems = append(problems, fmt.Sprintf("%s: drivesDir is %s, not a text", FileName, raw))
+			problems = append(problems, FileName+": drivesDir is not text")
 		case d != nil && *d != "" && !filepath.IsAbs(*d):
-			problems = append(problems, fmt.Sprintf("%s: drivesDir is %s, not a full path", FileName, raw))
+			problems = append(problems, FileName+": drivesDir is not an absolute path")
 		case d != nil:
 			s.DrivesDir = *d
 		}

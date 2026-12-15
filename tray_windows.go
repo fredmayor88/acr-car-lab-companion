@@ -141,6 +141,11 @@ func pickFailure(err error) string {
 	return fmt.Sprintf("Could not open the folder picker: %s.", failureReason(err))
 }
 
+// openDrivesFailure is the text shown when the drives folder cannot be made to open it.
+func openDrivesFailure(err error) string {
+	return fmt.Sprintf("Could not open the drives folder: %s.", failureReason(err))
+}
+
 // sameDir reports whether a and b name the same folder, as Windows compares names: without
 // letter case, and with a final backslash or a "." making no difference.
 func sameDir(a, b string) bool {
@@ -291,9 +296,9 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 						break
 					}
 					drv.folder.SetDir(dir)
-					lg.Printf("drives folder: %s -> %s", old, dir)
+					lg.Printf("drives folder: changed") // never the path: it can hold the user name
 					if err := drv.folder.Make(); err != nil {
-						lg.Printf("drives folder: could not make it: %v", err)
+						lg.Printf("drives folder: could not make it: %s", failureReason(err))
 					}
 					keep.set.DrivesDir = storedDrivesDir(dir, drv.def)
 					if err := settings.Save(keep.dir, keep.set); err != nil {
@@ -305,7 +310,9 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 						break
 					}
 					if err := drv.folder.Make(); err != nil {
-						lg.Printf("drives folder: could not make it: %v", err)
+						lg.Printf("drives folder: could not make it: %s", failureReason(err))
+						go showFailure(lg, openDrivesFailure(err)) // the box waits for OK; the menu keeps working
+						break
 					}
 					open(drv.folder.Dir())
 				case <-copyLines.ClickedCh:

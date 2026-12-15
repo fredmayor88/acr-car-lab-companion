@@ -48,11 +48,20 @@ func BackupDir() (string, error) {
 	return filepath.Join(dir, "Backups"), nil
 }
 
+// documentsFlags asks for the Documents folder without checking that it exists: on a network
+// share or a drive that is not ready at sign-in, the check would fail.
+const documentsFlags = windows.KF_FLAG_DONT_VERIFY
+
+// DocumentsDir is the user's Documents folder (which Windows may keep elsewhere, in OneDrive for
+// example). It may not be reachable yet.
+func DocumentsDir() (string, error) {
+	return windows.KnownFolderPath(windows.FOLDERID_Documents, documentsFlags)
+}
+
 // DefaultDrivesDir is the drives folder when the player has not chosen one: ACR Car Lab\Drives in
-// the user's Documents folder (which Windows may keep elsewhere, in OneDrive for example). It does
-// not make the folder.
+// the user's Documents folder. It does not make the folder.
 func DefaultDrivesDir() (string, error) {
-	docs, err := windows.KnownFolderPath(windows.FOLDERID_Documents, 0)
+	docs, err := DocumentsDir()
 	if err != nil {
 		return "", err
 	}

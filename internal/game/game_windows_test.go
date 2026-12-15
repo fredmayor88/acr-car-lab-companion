@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestProcessNamedFindsThisTest(t *testing.T) {
@@ -32,6 +34,18 @@ func TestDefaultDrivesDir(t *testing.T) {
 	}
 	if !filepath.IsAbs(dir) || !strings.HasSuffix(dir, `\ACR Car Lab\Drives`) {
 		t.Fatalf("DefaultDrivesDir = %q; want an absolute path ending in \\ACR Car Lab\\Drives", dir)
+	}
+	docs, err := DocumentsDir()
+	if err != nil || dir != filepath.Join(docs, "ACR Car Lab", "Drives") {
+		t.Fatalf("DocumentsDir = %q, %v; DefaultDrivesDir = %q", docs, err, dir)
+	}
+}
+
+// The Documents folder is asked for without the check that it exists: a folder that is not
+// reachable at start must not turn the drives folder off for the session.
+func TestDocumentsFlags(t *testing.T) {
+	if documentsFlags&windows.KF_FLAG_DONT_VERIFY == 0 {
+		t.Fatalf("documentsFlags = %#x; want KF_FLAG_DONT_VERIFY in it", documentsFlags)
 	}
 }
 

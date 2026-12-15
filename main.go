@@ -71,17 +71,19 @@ func main() {
 	}
 	set, err := settings.Load(appDir)
 	if err != nil {
-		lg.Printf("settings: %v; using %d minutes", err, set.KeepMinutes)
+		lg.Printf("settings: %v", err) // the values in use follow: keep= in the started line, then the drives folder
 	}
 	lg.Printf("started version=%s port=%d dev=%t keep=%dm", version, port, dev, set.KeepMinutes)
 	lg.Printf("save folder: %s", saveDir)
 	lg.Printf("backups folder: %s", backupDir)
 
 	// The drives folder: the setting, else the default. Without either, saving and opening drives
-	// is off. A folder that cannot be made is a log line: Save and "Open the drives folder" try again.
+	// is off. Its path is never logged (a folder the player chose can hold the user name). It is
+	// made on its own goroutine, so a network folder that does not answer holds up nothing; a
+	// failure is a log line, and Save and "Open the drives folder" try again.
 	defDrives, err := game.DefaultDrivesDir() // "" on error
 	if err != nil {
-		lg.Printf("drives folder: the default folder is not known: %v", err)
+		lg.Printf("drives folder: the default folder is not known: %s", failureReason(err))
 	}
 	var folder *drives.Folder
 	switch {
@@ -91,10 +93,12 @@ func main() {
 		folder = drives.New(defDrives)
 	}
 	if folder != nil {
-		if err := folder.Make(); err != nil {
-			lg.Printf("drives folder: could not make it: %v", err)
-		}
-		lg.Printf("drives folder: %s", folder.Dir())
+		lg.Printf("%s", drivesLogLine(set.DrivesDir))
+		go func() {
+			if err := folder.Make(); err != nil {
+				lg.Printf("drives folder: could not make it: %s", failureReason(err))
+			}
+		}()
 	} else {
 		lg.Printf("drives folder: none; saving and opening drives is off")
 	}
@@ -163,17 +167,38 @@ func helpText(version string) string {
 		"  --help    Show this message."
 }
 
-// hidden maps the user's own folders to their variable names, so the log carries no user name.
-// Each folder is also hidden in its forward-slash form.
+// hidden maps the user's own folders to their variable names, so the log carries no user name:
+// %LOCALAPPDATA%, %USERPROFILE% and the Documents folder as %DOCUMENTS% (skipped when it cannot
+// be found).
 func hidden() map[string]string {
+	docs, _ := game.DocumentsDir() // "" on error
+	return hiddenFolders(docs)
+}
+
+// hiddenFolders is hidden with documents as the Documents folder ("" for none). Each folder is
+// also hidden in its forward-slash form.
+func hiddenFolders(documents string) map[string]string {
 	hide := map[string]string{}
-	for _, v := range []string{"LOCALAPPDATA", "USERPROFILE"} {
-		if dir := os.Getenv(v); dir != "" {
-			hide[dir] = "%" + v + "%"
-			hide[strings.ReplaceAll(dir, `\`, "/")] = "%" + v + "%"
+	add := func(dir, name string) {
+		if dir != "" {
+			hide[dir] = "%" + name + "%"
+			hide[strings.ReplaceAll(dir, `\`, "/")] = "%" + name + "%"
 		}
 	}
+	for _, v := range []string{"LOCALAPPDATA", "USERPROFILE"} {
+		add(os.Getenv(v), v)
+	}
+	add(documents, "DOCUMENTS")
 	return hide
+}
+
+// drivesLogLine is the start's log line for the drives folder, setting being the drivesDir in
+// use: it says which kind of folder it is, never its path.
+func drivesLogLine(setting string) string {
+	if setting == "" {
+		return "drives folder: default"
+	}
+	return "drives folder: chosen in the tray"
 }
 
 // fail shows and logs text, then exits with code.

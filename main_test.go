@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/fredmayor88/acr-car-lab-companion/internal/game"
 )
 
 func TestParseArgs(t *testing.T) {
@@ -78,14 +80,45 @@ func TestHidden(t *testing.T) {
 		`C:/Users/Name/AppData/Local`: "%LOCALAPPDATA%",
 		`C:\Users\Name`:               "%USERPROFILE%",
 		`C:/Users/Name`:               "%USERPROFILE%",
+		`D:\Name\Documents`:           "%DOCUMENTS%",
+		`D:/Name/Documents`:           "%DOCUMENTS%",
 	}
-	if got := hidden(); !reflect.DeepEqual(got, want) {
+	if got := hiddenFolders(`D:\Name\Documents`); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 
+	// The Documents folder not found: skipped.
+	if got := hiddenFolders(""); len(got) != 4 || got[`C:\Users\Name`] != "%USERPROFILE%" {
+		t.Fatalf("no Documents folder: %q", got)
+	}
+
 	t.Setenv("USERPROFILE", "")
-	if got := hidden(); len(got) != 2 {
+	if got := hiddenFolders(""); len(got) != 2 {
 		t.Fatalf("an empty value must be skipped: %q", got)
+	}
+
+	// The real one hides at least the Documents folder of this user.
+	if docs, err := game.DocumentsDir(); err == nil {
+		if got := hidden(); got[docs] != "%DOCUMENTS%" {
+			t.Fatalf("hidden() does not hide %q: %q", docs, got)
+		}
+	}
+}
+
+func TestDrivesLogLine(t *testing.T) {
+	if got := drivesLogLine(""); got != "drives folder: default" {
+		t.Fatalf("default: got %q", got)
+	}
+	if got := drivesLogLine(`E:\Name\Drives`); got != "drives folder: chosen in the tray" {
+		t.Fatalf("chosen: got %q", got)
+	}
+}
+
+func TestOpenDrivesFailureText(t *testing.T) {
+	denied := strings.TrimSuffix(windows.ERROR_ACCESS_DENIED.Error(), ".")
+	err := &fs.PathError{Op: "mkdir", Path: `E:\Name\Drives`, Err: windows.ERROR_ACCESS_DENIED}
+	if got, want := openDrivesFailure(err), "Could not open the drives folder: "+denied+"."; got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 }
 

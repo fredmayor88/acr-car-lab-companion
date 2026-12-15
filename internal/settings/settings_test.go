@@ -100,16 +100,30 @@ func TestLoadGoodDrivesDir(t *testing.T) {
 	}
 }
 
+// The error says what is wrong, never the value: a path can hold the Windows user name, and the
+// doubled backslashes of JSON would not be hidden in the log.
 func TestLoadBadDrivesDir(t *testing.T) {
-	for _, bad := range []string{`"drives"`, `5`, `true`, `["x"]`, `{}`} {
+	notPath := FileName + ": drivesDir is not an absolute path"
+	notText := FileName + ": drivesDir is not text"
+	cases := map[string]string{
+		`"drives"`:            notPath,
+		`"\\foo"`:             notPath, // rooted, but without a drive
+		`"C:foo"`:             notPath, // a drive, but not rooted
+		`"Users\\Name\\Docs"`: notPath,
+		`5`:                   notText,
+		`true`:                notText,
+		`["x"]`:               notText,
+		`{}`:                  notText,
+	}
+	for bad, want := range cases {
 		dir := t.TempDir()
 		write(t, dir, `{"keepMinutes": 30, "drivesDir": `+bad+`}`)
 		s, err := Load(dir)
 		if s != (Settings{KeepMinutes: 30}) {
 			t.Errorf("drivesDir %s: %+v, want {30, \"\"}", bad, s)
 		}
-		if err == nil || !strings.Contains(err.Error(), "drivesDir") || strings.Contains(err.Error(), "keepMinutes") {
-			t.Errorf("drivesDir %s: error %v, want one that names drivesDir only", bad, err)
+		if err == nil || err.Error() != want {
+			t.Errorf("drivesDir %s: error %v, want %q", bad, err, want)
 		}
 	}
 }
