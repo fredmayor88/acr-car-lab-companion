@@ -138,18 +138,46 @@ func fullRig(t *testing.T) *rig {
 	return g
 }
 
-// handlerPaths are the paths in handler.go's source: a path it serves that the description lacks is found too.
+// handlerPaths are the paths of every case of the route function's switches in handler.go: a path it serves that the
+// description lacks is found too. A case written with a constant must be one this test knows.
 func handlerPaths(t *testing.T) []string {
 	t.Helper()
 	src, err := os.ReadFile("handler.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []string
-	for _, m := range regexp.MustCompile(`"(/v1/[a-z/]+)"`).FindAllStringSubmatch(string(src), -1) {
-		out = append(out, m[1])
+	text := string(src)
+	from := strings.Index(text, "func (h *handler) route(")
+	if from < 0 {
+		t.Fatal("no route function in handler.go")
 	}
-	return append(out, OpenAPIPath)
+	body := text[from:]
+	body = body[:strings.Index(body, "\n}\n")]
+	consts := map[string]string{"OpenAPIPath": OpenAPIPath}
+	var out []string
+	for _, c := range regexp.MustCompile(`(?m)^\s*case\s+(.+):\s*$`).FindAllStringSubmatch(body, -1) {
+		for _, v := range strings.Split(c[1], ",") {
+			v = strings.TrimSpace(v)
+			switch {
+			case strings.HasPrefix(v, `"/`):
+				out = append(out, strings.Trim(v, `"`))
+			case consts[v] != "":
+				out = append(out, consts[v])
+			case strings.Contains(v, "r.URL.Path =="):
+				for _, m := range regexp.MustCompile(`"(/[^"]*)"`).FindAllStringSubmatch(v, -1) {
+					out = append(out, m[1])
+				}
+			case strings.HasPrefix(v, "http.Method"):
+				// a case of an inner switch on the method
+			default:
+				t.Fatalf("a case of route this test cannot read: %q", c[1])
+			}
+		}
+	}
+	if len(out) < 7 {
+		t.Fatalf("only %d paths found in route: %v", len(out), out)
+	}
+	return out
 }
 
 // Every path and method the handler serves is in the description, and nothing else.
@@ -445,7 +473,8 @@ func TestOpenAPIOriginAndHost(t *testing.T) {
 		{"runs without origin", "/v1/runs", "", "127.0.0.1:48620", 403, ""},
 	} {
 		w := g.req("GET", tc.path, tc.origin, tc.host, nil, "")
-		if w.Code != tc.want || w.Header().Get("Access-Control-Allow-Origin") != tc.acao {
+		_, has := w.Header()["Access-Control-Allow-Origin"]
+		if w.Code != tc.want || has != (tc.acao != "") || w.Header().Get("Access-Control-Allow-Origin") != tc.acao {
 			t.Errorf("%s: %d, Access-Control-Allow-Origin %q; want %d, %q", tc.name, w.Code,
 				w.Header().Get("Access-Control-Allow-Origin"), tc.want, tc.acao)
 		}
