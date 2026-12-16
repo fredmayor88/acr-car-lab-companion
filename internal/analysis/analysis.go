@@ -366,9 +366,7 @@ func (a *Analysis) outOfMemoryAnswer(tool string, e *jsengine.Engine) json.RawMe
 	b, _ := json.Marshal(struct {
 		Error   string `json:"error"`
 		Message string `json:"message"`
-	}{"too-large", "This question needs more memory than the companion app gives the analysis (" + limit + "), so " +
-		"it was not answered. The analysis started again, without the runs it had open. Questions about one run at a " +
-		"time can still be answered."})
+	}{"too-large", "There was not enough memory to answer this. Try asking about one run at a time."})
 	return b
 }
 

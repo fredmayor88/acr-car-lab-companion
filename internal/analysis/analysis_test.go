@@ -984,7 +984,7 @@ func TestAQuestionOutOfMemoryIsAnsweredWithTheReason(t *testing.T) {
 	for _, tool := range []string{"hog", "hogFreed", "hogQuiet"} {
 		var r refused
 		if got := ask(tool); json.Unmarshal([]byte(got), &r) != nil || r.Error != "too-large" ||
-			!strings.Contains(r.Message, "more memory than the companion app gives the analysis (64 MB)") {
+			r.Message != "There was not enough memory to answer this. Try asking about one run at a time." {
 			t.Errorf("%s: %s", tool, got)
 		}
 		if got := ask("count"); got != `{"calls":1}` {
