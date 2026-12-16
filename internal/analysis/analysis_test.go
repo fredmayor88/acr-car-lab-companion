@@ -293,11 +293,11 @@ func TestThroughTheServer(t *testing.T) {
 	for _, x := range list.Tools {
 		names = append(names, x.Name)
 	}
-	if got := strings.Join(names, " "); got != "car count exit fail hog hogFreed hogQuiet list_runs run_info save_info spin throws" { // the library sorts them
+	if got := strings.Join(names, " "); got != "car count exit fail hog hogFreed hogQuiet list_runs logsOOM run_info save_info spin throws" { // the library sorts them
 		t.Errorf("tools: %s", got)
 	}
-	if !strings.Contains(string(list.Tools[8].InputSchema), `"required":["run"]`) {
-		t.Errorf("run_info's input: %s", list.Tools[8].InputSchema)
+	if !strings.Contains(string(list.Tools[9].InputSchema), `"required":["run"]`) {
+		t.Errorf("run_info's input: %s", list.Tools[9].InputSchema)
 	}
 
 	// two runs, newest first, and a file that is no run file by its name
@@ -508,7 +508,7 @@ func TestNewStartsNoEngineAndToolsIsQuick(t *testing.T) {
 	began := time.Now()
 	tools, err := a.Tools()
 	took := time.Since(began)
-	if err != nil || len(tools) != 12 || tools[0].Name != "list_runs" || tools[0].Description == "" || !json.Valid(tools[0].Input) {
+	if err != nil || len(tools) != 13 || tools[0].Name != "list_runs" || tools[0].Description == "" || !json.Valid(tools[0].Input) {
 		t.Fatalf("Tools: %+v %v", tools, err)
 	}
 	t.Logf("Tools() with a new engine took %s", took)
@@ -1009,5 +1009,56 @@ func TestAQuestionOutOfMemoryIsAnsweredWithTheReason(t *testing.T) {
 	defer b.Close()
 	if b.memoryLimit != engineMemoryLimit || b.maxRunBytes != maxRunBytes {
 		t.Errorf("the limits: %d %d", b.memoryLimit, b.maxRunBytes)
+	}
+}
+
+// The out-of-memory handling looks at the engine the question really used: after an engine closed itself, the
+// question goes to a new one, and that one is closed when it runs out of memory.
+func TestOutOfMemoryInTheEngineOfTheRetry(t *testing.T) {
+	a, err := New(standIn(), Host{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.memoryLimit = 64 << 20
+	a.testHosts = map[string]jsengine.HostFunc{"testExit": func([]json.RawMessage) (any, error) {
+		runtime.Goexit() // closes the engine, as a panic in the engine does
+		return nil, nil
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), guard)
+	defer cancel()
+	ask := func(tool string) (string, error) {
+		r, err := a.Answer(ctx, tool, json.RawMessage(`{}`))
+		return string(r), err
+	}
+	if got, err := ask("exit"); err == nil {
+		t.Fatalf("exit: %s", got)
+	}
+	// the engine is closed: the question goes to a new one, and runs out of memory there
+	if got, err := ask("hog"); err != nil || !strings.Contains(got, `"too-large"`) {
+		t.Fatalf("hog: %s %v", got, err)
+	}
+	if got, err := ask("count"); err != nil || got != `{"calls":1}` {
+		t.Errorf("after: %s %v (want a new engine)", got, err)
+	}
+}
+
+// "out of memory" in a log line beside a normal answer is not the engine running out of memory.
+func TestAnOutOfMemoryLogLineBesideANormalAnswer(t *testing.T) {
+	lg := newLogs()
+	a, err := New(standIn(), Host{}, lg.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), guard)
+	defer cancel()
+	for _, want := range []string{`{"calls":1}`, `{"calls":2}`} {
+		if r, err := a.Answer(ctx, "logsOOM", json.RawMessage(`{}`)); err != nil || string(r) != want {
+			t.Errorf("logsOOM: %s %v, want %s", r, err, want)
+		}
+	}
+	if strings.Contains(lg.all(), "ran out of the engine's memory") {
+		t.Errorf("the log: %s", lg.all())
 	}
 }

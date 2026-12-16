@@ -177,23 +177,24 @@ func (a *Analysis) engine() (*jsengine.Engine, error) {
 	return e, nil
 }
 
-// call calls fn of the entry module in e. An engine that closed itself in an earlier call (a panic in it, or a restart
-// after a cancel that failed) refuses every call with ErrClosed before running anything: it is forgotten, and the call
-// goes to a new engine once.
-func (a *Analysis) call(ctx context.Context, e *jsengine.Engine, fn string, args ...any) (json.RawMessage, error) {
+// call calls fn of the entry module in e, and gives the engine it really used. An engine that closed itself in an
+// earlier call (a panic in it, or a restart after a cancel that failed) refuses every call with ErrClosed before
+// running anything: it is forgotten, and the call goes to a new engine once.
+func (a *Analysis) call(ctx context.Context, e *jsengine.Engine, fn string,
+	args ...any) (json.RawMessage, *jsengine.Engine, error) {
 	r, err := e.Call(ctx, entryModule, fn, args...)
 	if !errors.Is(err, jsengine.ErrClosed) {
-		return r, err
+		return r, e, err
 	}
 	a.drop(e)
 	if e, err = a.engine(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	r, err = e.Call(ctx, entryModule, fn, args...)
 	if errors.Is(err, jsengine.ErrClosed) {
 		a.drop(e)
 	}
-	return r, err
+	return r, e, err
 }
 
 // drop forgets e, which closed itself or stayed idle, and closes it: the next question gets a new engine. It reports
@@ -275,7 +276,7 @@ func (a *Analysis) Tools() ([]mcp.Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := a.call(ctx, e, "tools")
+	r, _, err := a.call(ctx, e, "tools")
 	if err != nil {
 		return nil, jsFailure("the tools could not be read", err)
 	}
@@ -316,7 +317,7 @@ func (a *Analysis) Answer(ctx context.Context, tool string, args json.RawMessage
 	a.folder.Store(a.runsFolder())
 	defer a.folder.Store(nil)
 	a.outOfMemory.Store(false)
-	r, err := a.call(ctx, e, "ask", tool, string(args))
+	r, e, err := a.call(ctx, e, "ask", tool, string(args)) // e: the engine that answered, after a retry a new one
 	if err != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -324,7 +325,7 @@ func (a *Analysis) Answer(ctx context.Context, tool string, args json.RawMessage
 	if err == nil && (json.Unmarshal(r, &text) != nil || !json.Valid([]byte(text))) {
 		return nil, failed("the answer of %s is not JSON text", tool)
 	}
-	if a.ranOutOfMemory(ctx, e, text, err) {
+	if e != nil && a.ranOutOfMemory(ctx, e, text, err) {
 		return a.outOfMemoryAnswer(tool, e), nil
 	}
 	if err != nil {
@@ -333,18 +334,22 @@ func (a *Analysis) Answer(ctx context.Context, tool string, args json.RawMessage
 	return json.RawMessage(text), nil
 }
 
-// ranOutOfMemory tells whether the question met the engine's memory limit: JavaScript's "out of memory" came out of
-// the call, or the site's analysis logged it, or it answered "internal" and the engine cannot even make 64 KB more
-// (the memory is still held, and the site's log line could not be written).
+// ranOutOfMemory tells whether the question met the memory limit of e, the engine that answered it: JavaScript's
+// "out of memory" came out of the call; or the call failed, or the site answered "internal", and either the site
+// logged "out of memory" or e cannot even make 64 KB more (the memory is still held, and the site's log line could
+// not be written). A log line beside a normal answer does not count.
 func (a *Analysis) ranOutOfMemory(ctx context.Context, e *jsengine.Engine, text string, err error) bool {
-	if jsengine.IsOutOfMemory(err) || a.outOfMemory.Load() {
+	if jsengine.IsOutOfMemory(err) {
 		return true
 	}
-	if err != nil || !strings.HasPrefix(text, `{"error":"internal"`) {
+	if err == nil && !strings.HasPrefix(text, `{"error":"internal"`) {
 		return false
 	}
-	_, err = e.Call(ctx, entryModule, "probe")
-	return jsengine.IsOutOfMemory(err)
+	if a.outOfMemory.Load() {
+		return true
+	}
+	_, perr := e.Call(ctx, entryModule, "probe")
+	return jsengine.IsOutOfMemory(perr)
 }
 
 // outOfMemoryAnswer closes the engine, which may still hold the memory (the next question starts a new one), and
@@ -361,9 +366,9 @@ func (a *Analysis) outOfMemoryAnswer(tool string, e *jsengine.Engine) json.RawMe
 	b, _ := json.Marshal(struct {
 		Error   string `json:"error"`
 		Message string `json:"message"`
-	}{"too-large", "This question needs more memory than the companion app gives the analysis (" + limit + "), so it was " +
-		"not answered. The analysis started again, without the runs it had open. Questions about one run at a time can " +
-		"still be answered."})
+	}{"too-large", "This question needs more memory than the companion app gives the analysis (" + limit + "), so " +
+		"it was not answered. The analysis started again, without the runs it had open. Questions about one run at a " +
+		"time can still be answered."})
 	return b
 }
 

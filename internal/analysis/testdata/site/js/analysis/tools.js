@@ -17,6 +17,7 @@ export const TOOLS = [
   { name: 'fail', description: 'An unexpected error inside the analysis.', input: object() },
   { name: 'throws', description: 'Breaks the rule that answer never throws.', input: object() },
   { name: 'exit', description: 'Calls host.testExit when the test gave one.', input: object() },
+  { name: 'logsOOM', description: 'Logs a line with "out of memory" in it, and answers normally.', input: object() },
   { name: 'hog', description: 'Keeps memory until there is none.', input: object() },
   { name: 'hogFreed', description: 'Takes memory until there is none, and lets it go.', input: object() },
   { name: 'hogQuiet', description: 'Keeps memory until not even 4 KB are left, and answers "internal" without a log line.', input: object() },
@@ -67,6 +68,9 @@ function run(tool, args, host) {
       for (;;) { /* until interrupted */ }
     case 'fail':
       throw new Error('a mistake, at C:\\Users\\Somebody\\Documents\\x.js');
+    case 'logsOOM':
+      host.log('a note that says out of memory, and nothing went wrong');
+      return { calls: ++calls };
     case 'hog':
       for (;;) kept.push(new Uint8Array(1 << 20));
     case 'hogFreed': {
