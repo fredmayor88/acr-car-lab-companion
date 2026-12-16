@@ -167,8 +167,8 @@ type keptSave struct {
 // saveBytes is the game's setups save file, found as the bridge finds it, or nil when there is none, it cannot be
 // read, or it is no setups save (bridge.CheckSave, which also limits its size).
 //
-// The file is opened only when its time or size differs from the last read (os.Stat opens no handle); otherwise the
-// bytes kept from that read are given. When it is read, it is opened for reading only and shared for reading, writing
+// The file is opened only when its time or size differs from the last read (os.Stat opens no handle), or that read
+// was within 2 s of the file's time; otherwise the bytes kept from that read are given. When it is read, it is opened for reading only and shared for reading, writing
 // and deleting (openShared), and closed as soon as it is read: a few milliseconds. While it is open, a writer that
 // shares reading can write it, and it can be renamed away or deleted. For those milliseconds two things fail: renaming
 // another file over it (Windows refuses that while any handle is open, shared or not; the companion's own save tries
@@ -193,12 +193,17 @@ func (a *Analysis) saveBytes() []byte {
 	}
 	a.save = keptSave{}
 	b, ok := a.readSave(st.Size())
-	if ok {
-		// the time and size from before the read: a change while it was read makes the next question read it again
+	// The time and size from before the read: a change while it was read makes the next question read it again. A copy
+	// read within untrustedSave of the file's time is not kept: a write in the same step of the file's clock (about 0.5
+	// to 16 ms on Windows) would leave the time as it was, and the size can stay too.
+	if ok && st.ModTime().Sub(a.now()).Abs() >= untrustedSave {
 		a.save = keptSave{known: true, modified: st.ModTime(), size: st.Size(), bytes: b}
 	}
 	return b
 }
+
+// untrustedSave: a save file read this close to its own time is read again at the next question.
+const untrustedSave = 2 * time.Second
 
 // readSave reads the save file, of size bytes by os.Stat, once; ok is false when it could not be read (then it is
 // read again next time). A file larger than a setups save can be is not opened.

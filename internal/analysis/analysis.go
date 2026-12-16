@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/jsengine"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/mcp"
@@ -61,6 +62,7 @@ type Analysis struct {
 	folder atomic.Pointer[runs.Folder] // the runs folder of the question being answered; nil: none
 
 	open   func(string) (*os.File, error) // opens the save file: openShared; tests count the openings
+	now    func() time.Time               // the clock, for the moment the save file is read
 	saveMu sync.Mutex                     // guards save
 	save   keptSave                       // the save file as it was last read
 
@@ -94,6 +96,7 @@ func New(files fs.FS, h Host, logf func(string, ...any)) (*Analysis, error) {
 		cars:  cars,
 		turn:  make(chan struct{}, 1),
 		open:  openShared,
+		now:   time.Now,
 	}, nil
 }
 

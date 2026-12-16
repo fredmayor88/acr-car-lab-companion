@@ -678,6 +678,7 @@ func TestTheSaveIsReadOnlyWhenItChanged(t *testing.T) {
 	var opened int
 	a.open = func(name string) (*os.File, error) { opened++; return openShared(name) }
 	at := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	a.now = func() time.Time { return at.Add(time.Hour) } // long after every file time below
 	write := func(b []byte, mod time.Time) {
 		t.Helper()
 		if err := os.WriteFile(p, b, 0o644); err != nil {
@@ -769,6 +770,47 @@ func TestCars(t *testing.T) {
 	for _, c := range a.cars {
 		if strings.ContainsAny(c, `./\`) || c == "replay-cars" {
 			t.Errorf("not a car: %q", c)
+		}
+	}
+}
+
+// A copy read within 2 s of the file's time is not kept: a write in the same step of the file's clock (about 0.5 to
+// 16 ms) leaves the time as it was, and the size can stay too.
+func TestASaveReadRightAfterItsTimeIsReadAgain(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "CarSetupsDataSaveSlot.sav")
+	a, err := New(standIn(), Host{SaveFile: p}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	var opened int
+	a.open = func(name string) (*os.File, error) { opened++; return openShared(name) }
+	mod := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	if err := os.WriteFile(p, fakeSave, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(p, mod, mod); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		what       string
+		readAt     time.Time
+		wantOpened int
+	}{
+		{"just written", mod.Add(time.Second), 1},
+		{"just written, again", mod.Add(1999 * time.Millisecond), 2},
+		{"a time ahead of the clock", mod.Add(-time.Second), 3},
+		{"2 s later: kept", mod.Add(2 * time.Second), 4},
+		{"kept", mod.Add(3 * time.Second), 4},
+		{"kept, again", mod.Add(time.Hour), 4},
+	} {
+		a.now = func() time.Time { return c.readAt }
+		if got := a.saveBytes(); string(got) != string(fakeSave) {
+			t.Errorf("%s: got %q", c.what, got)
+		}
+		if opened != c.wantOpened {
+			t.Errorf("%s: opened %d times, want %d", c.what, opened, c.wantOpened)
 		}
 	}
 }
