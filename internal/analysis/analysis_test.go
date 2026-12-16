@@ -135,11 +135,12 @@ type world struct {
 
 func newWorld(t *testing.T, change func(h *Host)) *world {
 	t.Helper()
-	return newWorldOf(t, standIn(), change)
+	return newWorldOf(t, standIn(), change, 0)
 }
 
-// newWorldOf is newWorld with the site's files given.
-func newWorldOf(t *testing.T, files fs.FS, change func(h *Host)) *world {
+// newWorldOf is newWorld with the site's files given, and how long a call waits for its calculation (0: the server's
+// own 40 s).
+func newWorldOf(t *testing.T, files fs.FS, change func(h *Host), wait time.Duration) *world {
 	t.Helper()
 	w := &world{t: t, logs: newLogs(), served: make(chan error, 1)}
 	base := t.TempDir()
@@ -163,7 +164,7 @@ func newWorldOf(t *testing.T, files fs.FS, change func(h *Host)) *world {
 	w.in, w.out = inW, bufio.NewReaderSize(outR, 1<<20)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
-		w.served <- mcp.Serve(ctx, inR, outW, mcp.Options{Version: "test", Enabled: w.enabled.Load, Analysis: a, Logf: w.logs.Logf})
+		w.served <- mcp.Serve(ctx, inR, outW, mcp.Options{Version: "test", Enabled: w.enabled.Load, Analysis: a, Logf: w.logs.Logf, Wait: wait})
 		outW.Close()
 	}()
 	t.Cleanup(func() {

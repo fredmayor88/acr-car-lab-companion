@@ -185,6 +185,9 @@ func (c *mcpChild) call(tool, args string) (string, bool) {
 	return res.Content[0].Text, res.IsError
 }
 
+// stillCalculating is the MCP server's answer to a call whose calculation runs longer than the call waits (40 s).
+const stillCalculating = "Still calculating. Call this tool again with the same arguments."
+
 // nodeAnswers are the site's analysis's answers in Node (internal/analysis/testdata/node/answers.mjs), for the runs it
 // wrote into runsDir; ok is false when there is no Node.
 func nodeAnswers(t *testing.T, runsDir string) (n struct {
@@ -339,6 +342,9 @@ func TestMCPProcess(t *testing.T) {
 		for i, q := range n.Questions {
 			began := time.Now()
 			text, isError := c.call(q.Tool, string(q.Args))
+			for text == stillCalculating && time.Since(began) < mcpTestTimeout {
+				text, isError = c.call(q.Tool, string(q.Args))
+			}
 			t.Logf("%s: %s", q.Tool, time.Since(began).Round(time.Millisecond))
 			if isError || text != n.Answers[i] {
 				t.Errorf("%s %s: isError %v\n   app: %.600s\n  node: %.600s", q.Tool, q.Args, isError, text, n.Answers[i])

@@ -12,6 +12,9 @@ import (
 	"time"
 )
 
+// stillCalculating is the MCP server's answer to a call whose calculation runs longer than the call waits.
+const stillCalculating = "Still calculating. Call this tool again with the same arguments."
+
 // nodeAnswers are the site's analysis's answers in Node (testdata/node/answers.mjs), for the runs it wrote into runsDir.
 type nodeAnswers struct {
 	Questions []struct {
@@ -54,17 +57,26 @@ func TestTheSiteToolsAnswerAsInNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := newWorldOf(t, os.DirFS(site), nil)
+	// 2 s: the first question about a run takes longer, so it is answered "Still calculating" and asked again
+	w := newWorldOf(t, os.DirFS(site), nil, 2*time.Second)
 	n := askNode(t, filepath.Join("testdata", "node", "answers.mjs"), site, w.runsDir.Load().(string))
 	tools := map[string]bool{}
+	again := 0
 	for i, q := range n.Questions {
 		began := time.Now()
 		text, isError := w.call(q.Tool, string(q.Args))
+		for text == stillCalculating && time.Since(began) < guard {
+			again++
+			text, isError = w.call(q.Tool, string(q.Args))
+		}
 		t.Logf("%s: %s", q.Tool, time.Since(began).Round(time.Millisecond))
 		if isError || text != n.Answers[i] {
 			t.Errorf("%s %s: isError %v\n   app: %.600s\n  node: %.600s", q.Tool, q.Args, isError, text, n.Answers[i])
 		}
 		tools[q.Tool] = true
+	}
+	if again == 0 {
+		t.Error("no question was answered \"Still calculating\" and asked again")
 	}
 	list, err := w.a.Tools()
 	if err != nil {
