@@ -168,9 +168,9 @@ type keptSave struct {
 // read, or it is no setups save (bridge.CheckSave, which also limits its size).
 //
 // The file is opened only when its time or size differs from the last read (os.Stat opens no handle), or that read
-// was within 2 s of the file's time; otherwise the bytes kept from that read are given. When it is read, it is opened for reading only and shared for reading, writing
-// and deleting (openShared), and closed as soon as it is read: a few milliseconds. While it is open, a writer that
-// shares reading can write it, and it can be renamed away or deleted. For those milliseconds two things fail: renaming
+// was within 2 s of the file's time; otherwise the bytes kept from that read are given. When it is read, it is opened
+// for reading only and shared for reading, writing and deleting (openShared), and closed as soon as it is read: a few
+// milliseconds. While it is open, a writer that shares reading can write it, and it can be renamed away or deleted. For those milliseconds two things fail: renaming
 // another file over it (Windows refuses that while any handle is open, shared or not; the companion's own save tries
 // again for a moment, internal/renameover) and opening it without sharing reading. How the game saves the file is not
 // known, so it is opened as rarely as possible.
