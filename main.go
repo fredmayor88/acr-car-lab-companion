@@ -76,9 +76,9 @@ func main() {
 		}, 1)
 	}
 	if setErr != nil {
-		lg.Printf("settings: %v", setErr) // the values in use follow: keep= and lang= in the started line, then the runs folder
+		lg.Printf("settings: %v", setErr) // the values in use follow: keep=, lang= and mcp= in the started line, then the runs folder
 	}
-	lg.Printf("started version=%s port=%d dev=%t keep=%dm lang=%s", version, port, dev, set.KeepMinutes, langLogWord(set.Language))
+	lg.Printf("started version=%s port=%d dev=%t keep=%dm lang=%s mcp=%t", version, port, dev, set.KeepMinutes, langLogWord(set.Language), set.MCP)
 	lg.Printf("save folder: %s", saveDir)
 	lg.Printf("backups folder: %s", backupDir)
 

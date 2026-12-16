@@ -23,6 +23,7 @@ type Texts struct {
 	GameClosed    string
 	DrivingKept   string // minutes
 	StartWithWin  string
+	EnableMCP     string
 	Language      string
 	SystemDefault string
 	OpenSite      string
@@ -61,6 +62,7 @@ type Texts struct {
 	MinutesNotSaved  string // the reason, the minutes
 	RunsNotSaved     string // the reason
 	LanguageNotSaved string // the reason
+	MCPNotSaved      string // the reason
 	StartNotChanged  string // the reason
 	PickerNotOpened  string // the reason
 	RunsNotOpened    string // the reason

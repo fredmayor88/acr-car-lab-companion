@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -395,5 +396,66 @@ func TestSaveSyncFailure(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, FileName)); string(b) != old {
 		t.Fatalf("settings.json is %q, want the old file", b)
+	}
+}
+
+func TestLoadMCP(t *testing.T) {
+	for value, want := range map[string]bool{`true`: true, `false`: false} {
+		dir := t.TempDir()
+		write(t, dir, `{"keepMinutes": 30, "mcp": `+value+`}`)
+		if s, err := Load(dir); err != nil || s != (Settings{KeepMinutes: 30, MCP: want}) {
+			t.Errorf("mcp %s: %+v, %v; want %v, no error", value, s, err, want)
+		}
+	}
+	// Missing: off, no error (a file written by 0.6.0).
+	dir := t.TempDir()
+	write(t, dir, `{"keepMinutes": 30, "language": "de"}`)
+	if s, err := Load(dir); err != nil || s != (Settings{KeepMinutes: 30, Language: "de"}) {
+		t.Errorf("missing: %+v, %v", s, err)
+	}
+	// Not true or false: off and named; the other keys keep their values.
+	for _, value := range []string{`"true"`, `1`, `0`, `null`, `[true]`, `{}`} {
+		dir := t.TempDir()
+		write(t, dir, `{"keepMinutes": 30, "language": "de", "mcp": `+value+`}`)
+		s, err := Load(dir)
+		if s != (Settings{KeepMinutes: 30, Language: "de"}) || err == nil || err.Error() != FileName+": mcp is not true or false" {
+			t.Errorf("mcp %s: %+v, %v; want off and the key named", value, s, err)
+		}
+	}
+}
+
+func TestSaveKeepsMCPAndOtherSettings(t *testing.T) {
+	dir := t.TempDir()
+	want := Settings{KeepMinutes: 40, RunsDir: filepath.Join(t.TempDir(), "d"), Language: "fr", MCP: true}
+	if err := Save(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Load(dir); err != nil || s != want {
+		t.Fatalf("%+v, %v; want %+v", s, err, want)
+	}
+	// Saving another setting with the same struct keeps mcp.
+	want.KeepMinutes = 20
+	if err := Save(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Load(dir); err != nil || s != want {
+		t.Fatalf("%+v, %v; want %+v", s, err, want)
+	}
+	// Off has no key.
+	if err := Save(dir, Settings{KeepMinutes: 40}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, FileName)); strings.Contains(string(b), "mcp") {
+		t.Fatalf("file %q has an mcp key", b)
+	}
+}
+
+func TestLoad060FileKeepsItsKeys(t *testing.T) {
+	dir := t.TempDir()
+	d := filepath.Join(t.TempDir(), "runs")
+	b, _ := json.Marshal(map[string]any{"keepMinutes": 45, "runsDir": d, "language": "ja"})
+	write(t, dir, string(b))
+	if s, err := Load(dir); err != nil || s != (Settings{KeepMinutes: 45, RunsDir: d, Language: "ja"}) {
+		t.Fatalf("%+v, %v", s, err)
 	}
 }

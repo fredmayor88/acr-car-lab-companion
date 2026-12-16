@@ -24,6 +24,7 @@ type Settings struct {
 	KeepMinutes int    `json:"keepMinutes"`        // minutes of driving kept, 15 to 60
 	RunsDir     string `json:"runsDir,omitempty"`  // the runs folder; empty = the default folder
 	Language    string `json:"language,omitempty"` // the language's code (lang.All); empty = the system's language
+	MCP         bool   `json:"mcp,omitempty"`      // "Enable MCP (experimental)"; false = off
 }
 
 // Defaults are the settings when the file does not exist or cannot be used.
@@ -35,8 +36,10 @@ func Defaults() Settings {
 // that cannot be read or parsed gives the defaults and an error that says why. Each key is checked
 // by itself: a keepMinutes that is not a whole number from 15 to 60 (or is missing) gives the
 // default minutes, a runsDir that is not an absolute path (or not a string) gives "", and so does a
-// language the program does not have. The other keys keep their values, and the error names every
-// key that was not usable, joined with "; ". Keys other than these three are ignored.
+// language the program does not have, and an mcp that is not true or false gives false. A missing
+// mcp (a file written by an older version) is false, with no error. The other keys keep their
+// values, and the error names every key that was not usable, joined with "; ". Keys other than
+// these four are ignored.
 func Load(dir string) (Settings, error) {
 	if dir == "" {
 		return Defaults(), errors.New("the program's folder is not known")
@@ -80,6 +83,14 @@ func Load(dir string) (Settings, error) {
 			problems = append(problems, FileName+": language is not one the program has")
 		case l != nil:
 			s.Language = *l
+		}
+	}
+	if raw, ok := keys["mcp"]; ok {
+		var m *bool
+		if json.Unmarshal(raw, &m) != nil || m == nil {
+			problems = append(problems, FileName+": mcp is not true or false")
+		} else {
+			s.MCP = *m
 		}
 	}
 	if len(problems) > 0 {

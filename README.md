@@ -106,6 +106,7 @@ Click the icon to see:
 - **Game: running**, **Game: closed** or **Game: unknown** (not clickable)
 - **Driving kept: 25 minutes…**: opens a small window where you set how many minutes of driving the program keeps, from 15 to 60
 - **Start with Windows**: when checked, the program starts when you sign in to Windows. If you move the exe or replace it with a newer one under another name, check **Start with Windows** again. If you turn the program off in the Startup apps list of Windows, the line shows unchecked.
+- **Enable MCP (experimental)**: a checkbox, saved in the settings file (`mcp`); unchecked by default. Checking it only saves the setting for now.
 - **Language**: opens the list of languages (see "Languages" below)
 - **Open ACR Setup Studio**: opens the site in your browser
 - **Open the backups folder**: opens the folder above
@@ -121,7 +122,7 @@ The app is in English, Spanish, Japanese, French, German, Italian and Simplified
 
 ## If something goes wrong
 
-The app keeps a log in `%LOCALAPPDATA%\ACR Setup Studio Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. It records the names of the run files you save and open. It never records the runs folder you chose. Paths inside your user folder are written as `%LOCALAPPDATA%`, `%USERPROFILE%` or `%DOCUMENTS%`, so the log does not carry your Windows user name. The settings (the minutes of driving kept, the runs folder and the language) are kept in `%LOCALAPPDATA%\ACR Setup Studio Companion\settings.json`.
+The app keeps a log in `%LOCALAPPDATA%\ACR Setup Studio Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. It records the names of the run files you save and open. It never records the runs folder you chose. Paths inside your user folder are written as `%LOCALAPPDATA%`, `%USERPROFILE%` or `%DOCUMENTS%`, so the log does not carry your Windows user name. The settings (the minutes of driving kept, the runs folder, the language and whether MCP is enabled) are kept in `%LOCALAPPDATA%\ACR Setup Studio Companion\settings.json`.
 
 To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-setup-studio-companion/issues. To look at the file yourself, choose **Show the log file in Explorer** in the same menu.
 

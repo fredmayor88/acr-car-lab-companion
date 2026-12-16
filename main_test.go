@@ -219,6 +219,42 @@ func TestCheckStart(t *testing.T) {
 	}
 }
 
+func TestMCPNext(t *testing.T) {
+	if !mcpNext(false) || mcpNext(true) {
+		t.Fatal("a click must give the opposite value")
+	}
+}
+
+func TestMCPClick(t *testing.T) {
+	// Saved: the mark takes the new value, the log says on or off, no box.
+	for _, on := range []bool{true, false} {
+		want := "MCP: off"
+		if on {
+			want = "MCP: on"
+		}
+		got := mcpClick(!on, on, nil)
+		if got.mark != on || !got.saved || got.log != want || got.box {
+			t.Errorf("saved %v: %+v", on, got)
+		}
+	}
+	// Not saved: the mark stays what it was, the log has the whole error, a box is shown.
+	failed := fmt.Errorf("save: %w", errors.New("the disk is full."))
+	for _, shown := range []bool{true, false} {
+		got := mcpClick(shown, !shown, failed)
+		if got.mark != shown || got.saved || !got.box || !strings.Contains(got.log, "save: the disk is full.") {
+			t.Errorf("not saved, shown %v: %+v", shown, got)
+		}
+	}
+}
+
+func TestMCPSaveFailureText(t *testing.T) {
+	got := mcpSaveFailure(lang.English, errors.New("the disk is full."))
+	want := "Could not save the setting: the disk is full. Nothing was changed."
+	if got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
 func TestRunsSaveFailureText(t *testing.T) {
 	got := runsSaveFailure(lang.English, errors.New("the disk is full."))
 	want := "Could not save the setting: the disk is full. The program uses the new runs folder until it is closed."
@@ -261,6 +297,7 @@ func TestTextsWithValuesInEveryLanguage(t *testing.T) {
 			{saveFailure(x, reason, 40), []string{"the disk is full", "40"}},
 			{runsSaveFailure(x, reason), []string{"the disk is full"}},
 			{langSaveFailure(x, reason), []string{"the disk is full"}},
+			{mcpSaveFailure(x, reason), []string{"the disk is full"}},
 			{startFailure(x, reason), []string{"the disk is full"}},
 			{pickFailure(x, reason), []string{"the disk is full"}},
 			{openRunsFailure(x, reason), []string{"the disk is full"}},

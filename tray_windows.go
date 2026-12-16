@@ -143,6 +143,34 @@ func langSaveFailure(t lang.Texts, err error) string {
 	return fmt.Sprintf(t.LanguageNotSaved, failureReason(err))
 }
 
+// mcpSaveFailure is the text shown when the MCP setting cannot be saved.
+func mcpSaveFailure(t lang.Texts, err error) string {
+	return fmt.Sprintf(t.MCPNotSaved, failureReason(err))
+}
+
+// mcpNext is the value a click on the MCP line saves: the opposite of the mark.
+func mcpNext(shown bool) bool { return !shown }
+
+// mcpOutcome is what a click on the MCP line does once the value was saved or not.
+type mcpOutcome struct {
+	mark  bool   // the mark the line shows afterwards
+	saved bool   // the setting changed
+	log   string // the log line (the whole error when not saved)
+	box   bool   // show MCPNotSaved
+}
+
+// mcpClick decides the outcome of a click: shown is the mark before it, next the value that was
+// tried (mcpNext(shown)), err the result of saving it. Not saved: the mark stays as it was.
+func mcpClick(shown, next bool, err error) mcpOutcome {
+	if err != nil {
+		return mcpOutcome{mark: shown, log: fmt.Sprintf("settings: could not save: %v", err), box: true}
+	}
+	if next {
+		return mcpOutcome{mark: true, saved: true, log: "MCP: on"}
+	}
+	return mcpOutcome{mark: false, saved: true, log: "MCP: off"}
+}
+
 // startFailure is the text shown when the start with Windows setting cannot be changed or read.
 func startFailure(t lang.Texts, err error) string {
 	return fmt.Sprintf(t.StartNotChanged, failureReason(err))
@@ -221,6 +249,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 			}
 		}
 		startLine := systray.AddMenuItemCheckbox(texts().StartWithWin, "", startOn)
+		mcpLine := systray.AddMenuItemCheckbox(texts().EnableMCP, "", keep.set.MCP)
 		langs := addLanguages(ctx, keep.set.Language)
 		site := systray.AddMenuItem(texts().OpenSite, "")
 		backups := systray.AddMenuItem(texts().OpenBackups, "")
@@ -319,6 +348,24 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 						startLine.Uncheck()
 						lg.Printf("start with Windows: off")
 					}
+				case <-mcpLine.ClickedCh:
+					next := mcpNext(keep.set.MCP)
+					try := keep.set
+					try.MCP = next
+					err := settings.Save(keep.dir, try)
+					o := mcpClick(keep.set.MCP, next, err)
+					if o.saved {
+						keep.set = try
+					}
+					if o.mark {
+						mcpLine.Check()
+					} else {
+						mcpLine.Uncheck()
+					}
+					lg.Printf("%s", o.log)
+					if o.box {
+						go showFailure(lg, func(t lang.Texts) string { return mcpSaveFailure(t, err) })
+					}
 				case code := <-langs.clicked:
 					if code == keep.set.Language {
 						break
@@ -330,6 +377,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 					status.SetTitle(gameLine(t, running, err))
 					keepLine.SetTitle(keepLineText(t, minutes))
 					startLine.SetTitle(t.StartWithWin)
+					mcpLine.SetTitle(t.EnableMCP)
 					langs.show(t, code)
 					site.SetTitle(t.OpenSite)
 					backups.SetTitle(t.OpenBackups)
