@@ -731,7 +731,7 @@ func TestEndsWithin300msWhileACalculationRuns(t *testing.T) {
 	r.logs.waitFor(t, "ended", "input closed")
 }
 
-// the texts as the brief gives them
+// the server's own texts
 const (
 	wantStill  = "Still calculating. Call this tool again with the same arguments."
 	wantFailed = "The calculation failed. The details are in mcp.log."

@@ -209,7 +209,7 @@ func (l *Log) hidden(s string) string {
 }
 
 // wordFrom finds the longest word key that matches at s[start:] as a whole word: where a longer key matches but is
-// part of a word ("fred.DESKTOP-12ABc"), a shorter key at the same start ("fred") may still be whole.
+// part of a word ("somebody.DESKTOP-12ABc"), a shorter key at the same start ("somebody") may still be whole.
 func (l *Log) wordFrom(s string, start int) (end int, with string, ok bool) {
 	for i, re := range l.wone {
 		loc := re.FindStringIndex(s[start:])

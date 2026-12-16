@@ -13,7 +13,7 @@ import (
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/mcp"
 )
 
-// designTools are the tools of the design (.superpowers/specs/2026-12-16-mcp-design.md, "The tools").
+// designTools are the tools the MCP server is to have: the guide and the ten of the site's analysis.
 var designTools = []string{"guide", "list_runs", "run_overview", "list_measurements", "measure", "series", "corners", "events",
 	"unused_grip", "compare_runs", "setup"}
 

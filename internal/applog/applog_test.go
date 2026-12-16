@@ -48,13 +48,13 @@ func TestNewlineInsideMessage(t *testing.T) {
 
 func TestHiding(t *testing.T) {
 	hide := map[string]string{
-		`C:\Users\Fred`:               "%USERPROFILE%",
-		`C:\Users\Fred\AppData\Local`: "%LOCALAPPDATA%",
-		"":                            "never used",
+		`C:\Users\Somebody`:               "%USERPROFILE%",
+		`C:\Users\Somebody\AppData\Local`: "%LOCALAPPDATA%",
+		"":                                "never used",
 	}
 	l := Open(t.TempDir(), fixedClock, hide)
 	defer l.Close()
-	l.Printf(`save folder: c:\users\FRED\appdata\local\acr and C:\USERS\fred\Desktop`)
+	l.Printf(`save folder: c:\users\SOMEBODY\appdata\local\acr and C:\USERS\somebody\Desktop`)
 	want := "2026-12-07 09:05:03 save folder: %LOCALAPPDATA%\\acr and %USERPROFILE%\\Desktop\n"
 	if got := readLog(t, l); got != want {
 		t.Fatalf("got %q\nwant %q", got, want)
@@ -149,16 +149,16 @@ func TestHidingWholeWords(t *testing.T) {
 
 // Where the longer key matches but is not a whole word, a shorter key at the same start still can be.
 func TestHidingTheShorterKeyAtTheSameStart(t *testing.T) {
-	words := map[string]string{"fred": "%USERNAME%", "fred.DESKTOP-12AB": "%USERNAME%.%COMPUTERNAME%"}
+	words := map[string]string{"somebody": "%USERNAME%", "somebody.DESKTOP-12AB": "%USERNAME%.%COMPUTERNAME%"}
 	l := OpenHiding(t.TempDir(), "mcp", fixedClock, nil, words)
 	defer l.Close()
 	for _, c := range []struct{ in, want string }{
-		{"fred.DESKTOP-12AB", "%USERNAME%.%COMPUTERNAME%"},                         // the longer key, whole
-		{"fred.desktop-12ab said", "%USERNAME%.%COMPUTERNAME% said"},               // any letter case
-		{"fred.DESKTOP-12ABc", "%USERNAME%.DESKTOP-12ABc"},                         // the longer one is part of a word: the shorter is whole
-		{"Fred.DESKTOP-12AB7 and fred", "%USERNAME%.DESKTOP-12AB7 and %USERNAME%"}, //
-		{"xfred.DESKTOP-12ABc fredx", "xfred.DESKTOP-12ABc fredx"},                 // neither is whole
-		{"fred.DESKTOP-12ABc.fred.DESKTOP-12AB", "%USERNAME%.DESKTOP-12ABc.%USERNAME%.%COMPUTERNAME%"},
+		{"somebody.DESKTOP-12AB", "%USERNAME%.%COMPUTERNAME%"},                             // the longer key, whole
+		{"somebody.desktop-12ab said", "%USERNAME%.%COMPUTERNAME% said"},                   // any letter case
+		{"somebody.DESKTOP-12ABc", "%USERNAME%.DESKTOP-12ABc"},                             // the longer one is part of a word: the shorter is whole
+		{"Somebody.DESKTOP-12AB7 and somebody", "%USERNAME%.DESKTOP-12AB7 and %USERNAME%"}, //
+		{"xsomebody.DESKTOP-12ABc somebodyx", "xsomebody.DESKTOP-12ABc somebodyx"},         // neither is whole
+		{"somebody.DESKTOP-12ABc.somebody.DESKTOP-12AB", "%USERNAME%.DESKTOP-12ABc.%USERNAME%.%COMPUTERNAME%"},
 	} {
 		if got := l.hidden(c.in); got != c.want {
 			t.Errorf("hidden(%q) = %q, want %q", c.in, got, c.want)

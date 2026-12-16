@@ -631,7 +631,7 @@ func TestThePolyfill(t *testing.T) {
 	}
 }
 
-// the modules the analysis uses (js/analysis/ comes with the site's Task 11)
+// the modules the analysis uses
 var analysisModules = []string{
 	"js/setups/telemetry.js", "js/setups/runfile.js", "js/setups/replay.js", "js/setups/derived.js",
 	"js/setups/kinematics.js", "js/setups/dynamics.js", "js/setups/model.js", "js/setups/runsetup.js",

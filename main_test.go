@@ -264,9 +264,9 @@ func TestHowToFailureText(t *testing.T) {
 }
 
 func TestHowToLogLineHasNoPath(t *testing.T) {
-	link := &os.PathError{Op: "open", Path: `C:\Users\fred\How to connect the MCP.txt`, Err: windows.ERROR_ACCESS_DENIED}
+	link := &os.PathError{Op: "open", Path: `C:\Users\Somebody\How to connect the MCP.txt`, Err: windows.ERROR_ACCESS_DENIED}
 	got := howToLog(fmt.Errorf("write: %w", link))
-	if strings.Contains(got, "fred") || strings.Contains(got, `\`) || !strings.Contains(got, "instructions") {
+	if strings.Contains(got, "Somebody") || strings.Contains(got, `\`) || !strings.Contains(got, "instructions") {
 		t.Fatalf("log line %q", got)
 	}
 }
