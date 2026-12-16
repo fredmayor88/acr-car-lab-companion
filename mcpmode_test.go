@@ -461,3 +461,44 @@ func TestUserWords(t *testing.T) {
 		t.Errorf("mcpWords() = %q", got)
 	}
 }
+
+// A client that closes the input and no longer reads the output: the process ends at most 5 s after the input closed,
+// even with an answer it cannot write.
+func TestMCPEndsWhenTheOutputIsNotRead(t *testing.T) {
+	base := t.TempDir()
+	places := mcpPlaces{appDir: filepath.Join(base, "App"), defaultRuns: filepath.Join(base, "Runs")}
+	set := settings.Defaults()
+	set.MCP = true
+	writeSettings(t, places.appDir, set)
+	c := startMCPChild(t, places, "--mcp")
+	c.request("initialize", `{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}`)
+	fmt.Fprintf(c.in, `{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n")
+	// each answer is about 25 KB: far more than the pipe holds, and nothing reads them
+	for id := 100; id < 140; id++ {
+		if _, err := fmt.Fprintf(c.in, `{"jsonrpc":"2.0","id":%d,"method":"tools/list","params":{}}`+"\n", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(500 * time.Millisecond) // the answers fill the pipe
+	closed := time.Now()
+	c.in.Close()
+	done := make(chan error, 1)
+	go func() { done <- c.cmd.Wait() }()
+	select {
+	case err := <-done:
+		took := time.Since(closed)
+		t.Logf("the process ended %s after the input closed: %v", took.Round(time.Millisecond), err)
+		if took > 8*time.Second {
+			t.Errorf("it took %s, want at most 5 s and the start of a process", took)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the process did not end within 30 s after the input closed")
+	}
+	log, err := os.ReadFile(filepath.Join(places.appDir, "mcp.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), "mcp ended: the output was not read") {
+		t.Errorf("mcp.log:\n%s", log)
+	}
+}

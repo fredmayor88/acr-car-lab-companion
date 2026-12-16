@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/analysis"
@@ -117,17 +118,53 @@ func serveMCP(in io.Reader, out io.Writer, args []string, p mcpPlaces, files fs.
 		lg.Printf("mcp could not start: %s", mcp.LogText(err))
 		return 1
 	}
-	defer a.Close()
-	err = mcp.Serve(context.Background(), in, out, mcp.Options{
-		Version:      version,
-		Enabled:      func() bool { return load().MCP },
-		Analysis:     guide.With(a),
-		Logf:         lg.Printf,
-		Instructions: guide.Instructions(),
-		Skills:       []mcp.Skill{guide.Skill()},
-	})
-	if err != nil {
-		return 1 // Serve logged why
+	inputEnded := make(chan struct{})
+	served := make(chan error, 1)
+	go func() {
+		served <- mcp.Serve(context.Background(), &endReader{r: in, ended: inputEnded}, out, mcp.Options{
+			Version:      version,
+			Enabled:      func() bool { return load().MCP },
+			Analysis:     guide.With(a),
+			Logf:         lg.Printf,
+			Instructions: guide.Instructions(),
+			Skills:       []mcp.Skill{guide.Skill()},
+		})
+	}()
+	var timeUp <-chan time.Time
+	for {
+		select {
+		case err := <-served:
+			a.Close()
+			if err != nil {
+				return 1 // Serve logged why
+			}
+			return 0
+		case <-inputEnded:
+			inputEnded, timeUp = nil, time.After(outputWait)
+		case <-timeUp:
+			// Serve still writes an answer nobody reads: the process ends without it, and without closing the
+			// analysis, which may be in a calculation
+			lg.Printf("mcp ended: the output was not read for %s after the input closed", outputWait)
+			return 0
+		}
 	}
-	return 0
+}
+
+// outputWait is how long the process still writes its answers after the input closed. The client reads them in that
+// time, or no longer reads at all.
+const outputWait = 5 * time.Second
+
+// endReader is r, and closes ended when r ends (at its end or with an error).
+type endReader struct {
+	r     io.Reader
+	ended chan struct{}
+	once  sync.Once
+}
+
+func (e *endReader) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if err != nil {
+		e.once.Do(func() { close(e.ended) })
+	}
+	return n, err
 }
