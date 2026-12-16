@@ -203,7 +203,7 @@ var japanese = Texts{
 	HowToAdd:               "以下のとおり、このプログラムをAIプログラムに追加します。",
 	HowToRestart:           "AIプログラムを完全に終了し、もう一度起動します。",
 	HowToAsk:               "保存した走行について質問します。例：",
-	HowToPrompt1:           "acr-setup-studioを使ってください。最後に保存した走行を見てください。タイヤがロックまたは空転したのはどこですか。サスペンションがストッパーに当たったのはどこですか。",
+	HowToPrompt1:           "acr-setup-studioを使ってください。最後に保存した走行を見てください。ホイールがロックまたは空転したのはどこですか。サスペンションがストッパーに当たったのはどこですか。",
 	HowToPrompt2:           "acr-setup-studioを使ってください。同じステージの最新の走行2本を比較してください。どこで速かったですか。そこで何が違いましたか。",
 	HowToChatGPT:           "Settings > Plugins（Integrationsの中）> Add > MCP server。",
 	HowToChatGPTFields:     "STDIOを選び、次の項目を入力して保存します：",
