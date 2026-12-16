@@ -55,6 +55,8 @@ const (
 	offText    = `Turn on "Enable MCP (experimental)" in the menu of ACR Setup Studio Companion, next to the clock.`
 	stillText  = "Still calculating. Call this tool again with the same arguments."
 	failedText = "The calculation failed. The details are in mcp.log."
+
+	listRuns = "list_runs" // the tool whose answer changes when a run is saved
 )
 
 // errServerEnded is why a call ends that waited when the server ended.
@@ -172,22 +174,28 @@ func (s *server) call(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallT
 	timer := time.NewTimer(s.wait)
 	defer timer.Stop()
 
-	w, ready := s.works.wait(callCtx, timer.C, tool, args)
-	if ready && !s.enabled() {
-		// switched off while the call waited: no run data goes out, and the result stays kept for a call when on
+	w, got := s.works.wait(callCtx, timer.C, tool, args)
+	if got == ready && !s.enabled() {
+		// switched off while the call waited: no run data goes out. The result stays kept for a call when on, but
+		// not list_runs': it must show a run saved since.
+		if tool == listRuns {
+			s.works.take(w)
+		} else {
+			s.works.promise(w)
+		}
 		s.logf("call %s took %s: off", what, since(began))
 		return text(offText, true), nil
 	}
 	var r result
-	if ready {
+	if got == ready {
 		r = s.works.take(w)
 	}
 	took := since(began)
 	switch {
-	case !ready && callCtx.Err() != nil:
+	case got == gaveUp:
 		s.logf("call %s took %s: no answer, %s", what, took, whyEnded(context.Cause(callCtx)))
 		return text(stillText, false), nil // reaches no one
-	case !ready:
+	case got == later:
 		s.logf("call %s took %s: still calculating", what, took)
 		return text(stillText, false), nil
 	case r.err != nil:

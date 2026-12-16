@@ -32,9 +32,10 @@ func (e *panicError) Unwrap() error {
 }
 
 // works keeps the calculations the calls started. A calculation goes on when its call stops waiting for it; the next
-// call with the same tool and arguments joins it, or takes its result. A result is given once (to every call waiting
-// at that moment), then forgotten; one nobody takes is forgotten after keep. At most max calculations are kept,
-// running or ended.
+// call with the same tool and arguments joins it while it runs. A result is given once (to every call waiting at that
+// moment), then forgotten. An ended result nobody waits for is kept only when a call was told to come back for it
+// (promised): then the repeated call takes it; one nobody takes is forgotten after keep. The result of a calculation
+// whose calls all gave up is forgotten when it ends. At most max calculations are kept, running or ended.
 type works struct {
 	ctx   context.Context // the server's: only its end cancels a calculation
 	run   func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error)
@@ -53,12 +54,23 @@ type works struct {
 }
 
 type work struct {
-	key    string
-	done   chan struct{} // closed when r is set
-	r      result
-	seq    uint64      // set when it ends
-	forget *time.Timer // set when it ends
+	key      string
+	done     chan struct{} // closed when r is set
+	r        result
+	seq      uint64      // set when it ends
+	forget   *time.Timer // set when it ends
+	waiters  int         // calls waiting for it in await
+	promised bool        // a call was told to come back for the result: keep it when it ends
 }
+
+// outcome is how a call's wait ended.
+type outcome int
+
+const (
+	gaveUp outcome = iota // the call's ctx ended: its answer reaches no one, and it takes nothing
+	later                 // the timeout came first: the call answers "still calculating", and the result is kept for it
+	ready                 // the result is there: take gives it
+)
 
 func newWorkKeeper(ctx context.Context, run func(context.Context, string, json.RawMessage) (json.RawMessage, error),
 	ended func(string, json.RawMessage, time.Duration, result)) *works {
@@ -66,9 +78,10 @@ func newWorkKeeper(ctx context.Context, run func(context.Context, string, json.R
 		all: map[string]*work{}, freed: make(chan struct{}), changed: make(chan struct{})}
 }
 
-// wait waits for the calculation of tool with args, started now, joined, or kept from before. ready is false when
-// timeout came first, or ctx ended; the calculation goes on either way. A ready one is still kept: take gives it.
-func (ws *works) wait(ctx context.Context, timeout <-chan time.Time, tool string, args json.RawMessage) (w *work, ready bool) {
+// wait waits for the calculation of tool with args, started now, joined, or kept from before. When timeout comes
+// first the outcome is later, when ctx ends first gaveUp; the calculation goes on either way. A ready one is still
+// kept: take gives it.
+func (ws *works) wait(ctx context.Context, timeout <-chan time.Time, tool string, args json.RawMessage) (*work, outcome) {
 	key := keyOf(tool, args)
 	ws.mu.Lock()
 	for {
@@ -92,10 +105,10 @@ func (ws *works) wait(ctx context.Context, timeout <-chan time.Time, tool string
 		case <-freed:
 		case <-timeout:
 			ws.stopWaiting()
-			return nil, false
+			return nil, later // nothing started: the repeated call starts it
 		case <-ctx.Done():
 			ws.stopWaiting()
-			return nil, false
+			return nil, gaveUp
 		}
 		ws.mu.Lock()
 		ws.waiting--
@@ -109,9 +122,10 @@ func (ws *works) stopWaiting() {
 }
 
 // await waits for w.
-func (ws *works) await(ctx context.Context, timeout <-chan time.Time, w *work) (*work, bool) {
+func (ws *works) await(ctx context.Context, timeout <-chan time.Time, w *work) (*work, outcome) {
 	ws.mu.Lock()
 	ws.waiting++
+	w.waiters++
 	ws.note(false)
 	ws.mu.Unlock()
 	select {
@@ -122,12 +136,27 @@ func (ws *works) await(ctx context.Context, timeout <-chan time.Time, w *work) (
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 	ws.waiting--
+	w.waiters--
+	switch {
 	// ctx is asked again: when the result and the cancel came together, select may have picked the result
-	if ctx.Err() != nil || !isClosed(w.done) {
-		// a call given up on takes nothing: its answer would not reach anyone
-		return nil, false
+	case ctx.Err() != nil:
+		// a call given up on takes nothing: its answer would not reach anyone. Nor does it keep the result for later.
+		if isClosed(w.done) && !w.promised && w.waiters == 0 && ws.all[w.key] == w {
+			ws.drop(w)
+		}
+		return w, gaveUp
+	case !isClosed(w.done):
+		w.promised = true
+		return w, later
 	}
-	return w, true
+	return w, ready
+}
+
+// promise keeps the result of w, which ended, for a later call: as when that call was told "still calculating".
+func (ws *works) promise(w *work) {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	w.promised = true
 }
 
 // take gives the result of w, which ended, and forgets it: a result is given once.
@@ -156,7 +185,9 @@ func (ws *works) start(key, tool string, args json.RawMessage) *work {
 	return w
 }
 
-// finish keeps the result of w, and starts the clock that forgets it.
+// finish keeps the result of w for the calls waiting and a promised one, and starts the clock that forgets it. With
+// neither it is forgotten at once: a call whose question was given up on must not answer a later one, which may
+// need newer data (a run saved since).
 func (ws *works) finish(w *work, r result) {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
@@ -164,6 +195,14 @@ func (ws *works) finish(w *work, r result) {
 	ws.seq++
 	w.seq = ws.seq
 	ws.endedN++
+	if !w.promised && w.waiters == 0 {
+		if ws.all[w.key] == w {
+			ws.drop(w)
+		}
+		close(w.done)
+		ws.note(true)
+		return
+	}
 	w.forget = time.AfterFunc(ws.keep, func() {
 		ws.mu.Lock()
 		defer ws.mu.Unlock()

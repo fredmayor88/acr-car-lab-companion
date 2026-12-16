@@ -367,10 +367,11 @@ func TestTwoDifferentCallsAtOnce(t *testing.T) {
 
 func TestClientCancelsAndTheWorkStillEnds(t *testing.T) {
 	started := make(chan struct{})
+	var startedOnce sync.Once
 	release := make(chan struct{})
-	ctxErr := make(chan error, 1)
+	ctxErr := make(chan error, 2)
 	a := &stand{tools: testTools, answer: func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
-		close(started)
+		startedOnce.Do(func() { close(started) })
 		<-release
 		ctxErr <- ctx.Err()
 		return echo(ctx, tool, args)
@@ -395,10 +396,11 @@ func TestClientCancelsAndTheWorkStillEnds(t *testing.T) {
 		t.Fatalf("the calculation's context: %v", err)
 	}
 	s.logs.waitFor(t, "calculation measure", "answered")
+	// the cancelled call's result is not kept: the next call calculates again
 	res := call(t, s, "measure", `{"run":"a.acrdrive"}`)
 	sameJSON(t, textOf(t, res), `{"tool":"measure","args":{"run":"a.acrdrive"}}`)
-	if a.calls.Load() != 1 {
-		t.Fatalf("calculated %d times", a.calls.Load())
+	if a.calls.Load() != 2 {
+		t.Fatalf("calculated %d times, want 2", a.calls.Load())
 	}
 }
 
@@ -822,6 +824,41 @@ func TestOffWhileWaitingKeepsTheResult(t *testing.T) {
 	sameJSON(t, textOf(t, res), `{"tool":"measure","args":{"run":"a.acrdrive"}}`)
 	if a.calls.Load() != 1 {
 		t.Fatalf("calculated %d times: the result was not kept", a.calls.Load())
+	}
+}
+
+// list_runs switched off while it waits keeps nothing: when on again it lists anew, with a run saved since.
+func TestOffWhileWaitingKeepsNoListOfRuns(t *testing.T) {
+	var enabled atomic.Bool
+	enabled.Store(true)
+	started := make(chan struct{})
+	var startedOnce sync.Once
+	release := make(chan struct{})
+	a := &stand{tools: testTools, answer: func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+		startedOnce.Do(func() { close(started) })
+		<-release
+		return echo(ctx, tool, args)
+	}}
+	s := start(t, Options{Enabled: enabled.Load, Analysis: a, Wait: 5 * time.Second}, "")
+
+	out := make(chan *sdk.CallToolResult, 1)
+	go func() {
+		res, err := callCtx(context.Background(), s, "list_runs", `{}`)
+		if err != nil {
+			res = text(err.Error(), true)
+		}
+		out <- res
+	}()
+	<-started
+	enabled.Store(false)
+	close(release)
+	if res := <-out; !res.IsError {
+		t.Fatalf("not the off answer: %q", textOf(t, res))
+	}
+	enabled.Store(true)
+	call(t, s, "list_runs", `{}`)
+	if a.calls.Load() != 2 {
+		t.Fatalf("calculated %d times: the list was kept", a.calls.Load())
 	}
 }
 

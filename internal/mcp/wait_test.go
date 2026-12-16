@@ -179,7 +179,7 @@ func TestJoinWhileRunning(t *testing.T) {
 	}
 }
 
-func TestCancelledCallLeavesTheWork(t *testing.T) {
+func TestCancelledCallsResultIsDropped(t *testing.T) {
 	g := newGate(t)
 	var workCtx context.Context
 	ws := newWorks(t, func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
@@ -202,9 +202,78 @@ func TestCancelledCallLeavesTheWork(t *testing.T) {
 	if workCtx.Err() != nil {
 		t.Fatal("the calculation's context was cancelled by the call")
 	}
-	r, ready := ws.get(context.Background(), expired(), "events", nil)
-	if !ready || string(r.answer) != `{"n":1}` || g.calls.Load() != 1 {
-		t.Fatalf("after the cancel: %s, ready %v, %d calculations", r.answer, ready, g.calls.Load())
+	if n := ws.kept(); n != 0 {
+		t.Fatalf("%d kept: the result of a cancelled call was kept", n)
+	}
+	// the next call is not a repeat of one told "still calculating": it calculates again
+	go ws.get(context.Background(), expired(), "events", nil)
+	g.waitStarted(t)
+	if g.calls.Load() != 2 {
+		t.Fatalf("calculated %d times, want a new calculation", g.calls.Load())
+	}
+}
+
+// list_runs, cancelled, then asked again: the second gets a new list, which holds a run saved in between.
+func TestListRunsAfterACancelListsAgain(t *testing.T) {
+	saved := []string{"a.acrdrive"}
+	var mu sync.Mutex
+	var calls atomic.Int32
+	ws := newWorks(t, func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+		calls.Add(1)
+		mu.Lock()
+		defer mu.Unlock()
+		b, _ := json.Marshal(saved)
+		return b, nil
+	})
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, ready := ws.get(cancelled, never, "list_runs", nil); ready {
+		t.Fatal("a cancelled call says ready")
+	}
+	ws.waitEnded(t, 1)
+	mu.Lock()
+	saved = append(saved, "b.acrdrive")
+	mu.Unlock()
+	r, ready := ws.get(context.Background(), never, "list_runs", nil)
+	if !ready || string(r.answer) != `["a.acrdrive","b.acrdrive"]` || calls.Load() != 2 {
+		t.Fatalf("got %s, ready %v, %d calculations", r.answer, ready, calls.Load())
+	}
+}
+
+// list_runs told "still calculating" gets the kept list when it asks again, as every tool does.
+func TestListRunsToldStillTakesTheKeptList(t *testing.T) {
+	g := newGate(t)
+	ws := newWorks(t, g.run)
+	if _, ready := ws.get(context.Background(), expired(), "list_runs", nil); ready {
+		t.Fatal("ready before the calculation ended")
+	}
+	g.finish(t, g.waitStarted(t), `{"runs":[]}`)
+	ws.waitEnded(t, 1)
+	r, ready := ws.get(context.Background(), never, "list_runs", nil)
+	if !ready || string(r.answer) != `{"runs":[]}` || g.calls.Load() != 1 {
+		t.Fatalf("got %s, ready %v, %d calculations", r.answer, ready, g.calls.Load())
+	}
+}
+
+// A call that comes while the calculation of a cancelled call still runs joins it, as before.
+func TestJoinTheCalculationOfACancelledCall(t *testing.T) {
+	g := newGate(t)
+	ws := newWorks(t, g.run)
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, ready := ws.get(cancelled, never, "corners", nil); ready {
+		t.Fatal("a cancelled call says ready")
+	}
+	key := g.waitStarted(t)
+	out := make(chan result, 1)
+	go func() {
+		r, _ := ws.get(context.Background(), never, "corners", nil)
+		out <- r
+	}()
+	ws.waitWaiting(t, 1)
+	g.finish(t, key, `{"c":2}`)
+	if r := <-out; string(r.answer) != `{"c":2}` || g.calls.Load() != 1 {
+		t.Fatalf("got %s, %d calculations", r.answer, g.calls.Load())
 	}
 }
 
@@ -387,8 +456,8 @@ func TestCancelledCallTakesNothingEvenWhenEnded(t *testing.T) {
 
 // get waits for the result of tool with args and takes it, as a call does when the checkbox stays on.
 func (ws *works) get(ctx context.Context, timeout <-chan time.Time, tool string, args json.RawMessage) (result, bool) {
-	w, ready := ws.wait(ctx, timeout, tool, args)
-	if !ready {
+	w, got := ws.wait(ctx, timeout, tool, args)
+	if got != ready {
 		return result{}, false
 	}
 	return ws.take(w), true
