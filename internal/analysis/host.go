@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -245,6 +246,9 @@ func (a *Analysis) hostLog(args []json.RawMessage) (any, error) {
 			cut--
 		}
 		text = text[:cut] + " [cut]"
+	}
+	if strings.Contains(text, "out of memory") {
+		a.outOfMemory.Store(true)
 	}
 	a.logf("analysis: %s", mcp.CutPaths(text))
 	return nil, nil

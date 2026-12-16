@@ -4,6 +4,7 @@
 package analysis
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
@@ -39,7 +40,7 @@ type Host struct {
 	// RunsDir gives the runs folder, "" for none. It is called once at the start of every question, so a folder the
 	// player changes while the server runs counts from the next question.
 	RunsDir func() string
-	// MaxRunBytes is the largest run file read; 0: runs.MaxBytes.
+	// MaxRunBytes is the largest run file read; 0: maxRunBytes.
 	MaxRunBytes int64
 	// SaveFile is the game's setups save file, "" for none.
 	SaveFile string
@@ -55,6 +56,11 @@ type Analysis struct {
 	cars  []string // the cars of setups-data, by slug
 
 	turn chan struct{} // held while a question is answered
+
+	// memoryLimit is what the engine's JavaScript may use (jsengine.MemoryLimit); maxRunBytes the largest run file read.
+	memoryLimit int64
+	maxRunBytes int64
+	outOfMemory atomic.Bool // the site's analysis logged "out of memory" during the question
 
 	mu     sync.Mutex // guards eng, closed, last and idle
 	eng    *jsengine.Engine
@@ -96,17 +102,28 @@ func New(files fs.FS, h Host, logf func(string, ...any)) (*Analysis, error) {
 		return nil, err
 	}
 	return &Analysis{
-		files:     layers{entryFS, files},
-		site:      files,
-		host:      h,
-		logf:      logf,
-		cars:      cars,
-		turn:      make(chan struct{}, 1),
-		open:      openShared,
-		now:       time.Now,
-		idleAfter: closeIdleAfter,
+		files:       layers{entryFS, files},
+		site:        files,
+		host:        h,
+		logf:        logf,
+		cars:        cars,
+		turn:        make(chan struct{}, 1),
+		open:        openShared,
+		now:         time.Now,
+		idleAfter:   closeIdleAfter,
+		memoryLimit: engineMemoryLimit,
+		maxRunBytes: cmp.Or(h.MaxRunBytes, maxRunBytes),
 	}, nil
 }
+
+// maxRunBytes is the largest run file the analysis reads: about 20 minutes of driving (184 MB are 387,135 records,
+// 19 minutes at 333 a second). Answering about one takes about 1.3 GB and a minute; compare_runs with two about 1.8 GB.
+// The site answers a larger one with its "too-large" text.
+const maxRunBytes = 200 << 20
+
+// engineMemoryLimit is what the engine's JavaScript may use: two runs of maxRunBytes, each with the physics model's
+// values, fit. A question that needs more is answered with that reason (outOfMemoryAnswer).
+const engineMemoryLimit = 3 << 30
 
 // closeIdleAfter is how long the engine stays without a question before it is closed.
 const closeIdleAfter = 10 * time.Minute
@@ -134,7 +151,11 @@ func (a *Analysis) engine() (*jsengine.Engine, error) {
 	if a.eng != nil {
 		return a.eng, nil
 	}
-	e, err := jsengine.New(a.files)
+	var opts []jsengine.Option
+	if a.memoryLimit > 0 {
+		opts = append(opts, jsengine.MemoryLimit(a.memoryLimit))
+	}
+	e, err := jsengine.New(a.files, opts...)
 	if err != nil {
 		return nil, failed("the engine did not start: %w", err)
 	}
@@ -294,18 +315,56 @@ func (a *Analysis) Answer(ctx context.Context, tool string, args json.RawMessage
 	}
 	a.folder.Store(a.runsFolder())
 	defer a.folder.Store(nil)
+	a.outOfMemory.Store(false)
 	r, err := a.call(ctx, e, "ask", tool, string(args))
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, jsFailure("the calculation failed", err)
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	var text string
-	if err := json.Unmarshal(r, &text); err != nil || !json.Valid([]byte(text)) {
+	if err == nil && (json.Unmarshal(r, &text) != nil || !json.Valid([]byte(text))) {
 		return nil, failed("the answer of %s is not JSON text", tool)
 	}
+	if a.ranOutOfMemory(ctx, e, text, err) {
+		return a.outOfMemoryAnswer(tool, e), nil
+	}
+	if err != nil {
+		return nil, jsFailure("the calculation failed", err)
+	}
 	return json.RawMessage(text), nil
+}
+
+// ranOutOfMemory tells whether the question met the engine's memory limit: JavaScript's "out of memory" came out of
+// the call, or the site's analysis logged it, or it answered "internal" and the engine cannot even make 64 KB more
+// (the memory is still held, and the site's log line could not be written).
+func (a *Analysis) ranOutOfMemory(ctx context.Context, e *jsengine.Engine, text string, err error) bool {
+	if jsengine.IsOutOfMemory(err) || a.outOfMemory.Load() {
+		return true
+	}
+	if err != nil || !strings.HasPrefix(text, `{"error":"internal"`) {
+		return false
+	}
+	_, err = e.Call(ctx, entryModule, "probe")
+	return jsengine.IsOutOfMemory(err)
+}
+
+// outOfMemoryAnswer closes the engine, which may still hold the memory (the next question starts a new one), and
+// gives the reason as the site's analysis gives its refusals.
+func (a *Analysis) outOfMemoryAnswer(tool string, e *jsengine.Engine) json.RawMessage {
+	limit := fmt.Sprintf("%d MB", a.memoryLimit>>20)
+	if a.memoryLimit%(1<<30) == 0 {
+		limit = fmt.Sprintf("%d GB", a.memoryLimit>>30)
+	}
+	if a.drop(e) {
+		debug.FreeOSMemory()
+	}
+	a.logf("analysis: %s ran out of the engine's memory (%s); the engine was closed", tool, limit)
+	b, _ := json.Marshal(struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}{"too-large", "This question needs more memory than the companion app gives the analysis (" + limit + "), so it was " +
+		"not answered. The analysis started again, without the runs it had open. Questions about one run at a time can " +
+		"still be answered."})
+	return b
 }
 
 // jsFailure describes an error of the engine for the log: a JavaScript exception with the first lines of its stack.
@@ -336,7 +395,7 @@ func (a *Analysis) runsFolder() *runs.Folder {
 		return nil
 	}
 	f := runs.New(dir)
-	f.Max = a.host.MaxRunBytes
+	f.Max = a.maxRunBytes
 	return f
 }
 

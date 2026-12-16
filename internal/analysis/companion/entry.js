@@ -8,3 +8,6 @@ export const tools = () => TOOLS.map(({ name, description, input }) => ({ name, 
 
 /** The answer of one tool as JSON text. */
 export const ask = (tool, argsJson) => answer(tool, argsJson, globalThis.host);
+
+/** 64 KB made and let go: whether the engine can still take memory after an "internal" answer. */
+export const probe = () => new Uint8Array(1 << 16).length;

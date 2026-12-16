@@ -293,11 +293,11 @@ func TestThroughTheServer(t *testing.T) {
 	for _, x := range list.Tools {
 		names = append(names, x.Name)
 	}
-	if got := strings.Join(names, " "); got != "car count exit fail list_runs run_info save_info spin throws" { // the library sorts them
+	if got := strings.Join(names, " "); got != "car count exit fail hog hogFreed hogQuiet list_runs run_info save_info spin throws" { // the library sorts them
 		t.Errorf("tools: %s", got)
 	}
-	if !strings.Contains(string(list.Tools[5].InputSchema), `"required":["run"]`) {
-		t.Errorf("run_info's input: %s", list.Tools[5].InputSchema)
+	if !strings.Contains(string(list.Tools[8].InputSchema), `"required":["run"]`) {
+		t.Errorf("run_info's input: %s", list.Tools[8].InputSchema)
 	}
 
 	// two runs, newest first, and a file that is no run file by its name
@@ -508,7 +508,7 @@ func TestNewStartsNoEngineAndToolsIsQuick(t *testing.T) {
 	began := time.Now()
 	tools, err := a.Tools()
 	took := time.Since(began)
-	if err != nil || len(tools) != 9 || tools[0].Name != "list_runs" || tools[0].Description == "" || !json.Valid(tools[0].Input) {
+	if err != nil || len(tools) != 12 || tools[0].Name != "list_runs" || tools[0].Description == "" || !json.Valid(tools[0].Input) {
 		t.Fatalf("Tools: %+v %v", tools, err)
 	}
 	t.Logf("Tools() with a new engine took %s", took)
@@ -954,5 +954,60 @@ func TestDropReportsWhetherItClosed(t *testing.T) {
 	a.Close()
 	if a.drop(e) {
 		t.Error("dropped after Close")
+	}
+}
+
+// A question that needs more memory than the engine may use is answered with the reason, the engine is closed (its
+// memory goes back), and the next question works: whether the memory stays held or not, and whether the site's answer
+// logged the error or not. Any other failure keeps the engine.
+func TestAQuestionOutOfMemoryIsAnsweredWithTheReason(t *testing.T) {
+	lg := newLogs()
+	a, err := New(standIn(), Host{}, lg.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.memoryLimit = 64 << 20
+	ctx, cancel := context.WithTimeout(context.Background(), guard)
+	defer cancel()
+	ask := func(tool string) string {
+		t.Helper()
+		r, err := a.Answer(ctx, tool, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatalf("%s: %v", tool, err)
+		}
+		return string(r)
+	}
+	if got := ask("count"); got != `{"calls":1}` {
+		t.Fatalf("the first question: %s", got)
+	}
+	for _, tool := range []string{"hog", "hogFreed", "hogQuiet"} {
+		var r refused
+		if got := ask(tool); json.Unmarshal([]byte(got), &r) != nil || r.Error != "too-large" ||
+			!strings.Contains(r.Message, "more memory than the companion app gives the analysis (64 MB)") {
+			t.Errorf("%s: %s", tool, got)
+		}
+		if got := ask("count"); got != `{"calls":1}` {
+			t.Errorf("after %s, a new engine: %s", tool, got)
+		}
+		if !strings.Contains(lg.all(), "analysis: "+tool+" ran out of the engine's memory (64 MB); the engine was closed") {
+			t.Errorf("after %s, the log: %s", tool, lg.all())
+		}
+	}
+	// another failure keeps the engine
+	if got := ask("fail"); !strings.Contains(got, `"internal"`) {
+		t.Errorf("fail: %s", got)
+	}
+	if got := ask("count"); got != `{"calls":2}` {
+		t.Errorf("after fail, the same engine: %s", got)
+	}
+	// without a limit set, the analysis's own
+	b, err := New(standIn(), Host{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if b.memoryLimit != engineMemoryLimit || b.maxRunBytes != maxRunBytes {
+		t.Errorf("the limits: %d %d", b.memoryLimit, b.maxRunBytes)
 	}
 }

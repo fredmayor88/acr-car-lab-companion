@@ -17,9 +17,13 @@ export const TOOLS = [
   { name: 'fail', description: 'An unexpected error inside the analysis.', input: object() },
   { name: 'throws', description: 'Breaks the rule that answer never throws.', input: object() },
   { name: 'exit', description: 'Calls host.testExit when the test gave one.', input: object() },
+  { name: 'hog', description: 'Keeps memory until there is none.', input: object() },
+  { name: 'hogFreed', description: 'Takes memory until there is none, and lets it go.', input: object() },
+  { name: 'hogQuiet', description: 'Keeps memory until not even 4 KB are left, and answers "internal" without a log line.', input: object() },
 ];
 
 let calls = 0;
+const kept = [];
 
 const refuse = (error, message) => ({ error, message });
 
@@ -63,6 +67,12 @@ function run(tool, args, host) {
       for (;;) { /* until interrupted */ }
     case 'fail':
       throw new Error('a mistake, at C:\\Users\\Somebody\\Documents\\x.js');
+    case 'hog':
+      for (;;) kept.push(new Uint8Array(1 << 20));
+    case 'hogFreed': {
+      const mine = [];
+      for (;;) mine.push(new Uint8Array(1 << 20));
+    }
     case 'exit':
       host.testExit();
       return { exited: false };
@@ -73,10 +83,19 @@ function run(tool, args, host) {
 
 export function answer(tool, argsJson, host = globalThis.host) {
   if (tool === 'throws') throw new TypeError('the stand-in broke its rule');
+  if (tool === 'hogQuiet') {
+    const text = JSON.stringify(refuse('internal', 'The calculation failed inside the analysis.'));
+    for (const size of [1 << 20, 1 << 16, 1 << 12]) {
+      try {
+        for (;;) kept.push(new Uint8Array(size));
+      } catch { /* the next smaller size */ }
+    }
+    return text;
+  }
   try {
     return JSON.stringify(run(tool, JSON.parse(argsJson), host));
   } catch (e) {
-    host.log?.(`${tool} failed: ${e?.message ?? e}\n${e?.stack ?? ""}`);
+    try { host.log?.(`${tool} failed: ${e?.message ?? e}\n${e?.stack ?? ""}`); } catch { /* as the site's: no part of the answer */ }
     return JSON.stringify(refuse('internal', 'The calculation failed inside the analysis.'));
   }
 }

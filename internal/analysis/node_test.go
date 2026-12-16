@@ -91,3 +91,24 @@ func TestTheSiteToolsAnswerAsInNode(t *testing.T) {
 		t.Errorf("the log: %s", logged)
 	}
 }
+
+// A run over the analysis's own size limit gets the site's "too-large" answer; one at the limit is read.
+func TestARunOverTheLimitGetsTheSitesTooLarge(t *testing.T) {
+	run := madeRun(t, 40, "lancia_stratos")
+	for _, c := range []struct {
+		max      int64
+		tooLarge bool
+	}{{int64(len(run)) - 1, true}, {int64(len(run)), false}} {
+		w := newWorldOf(t, os.DirFS("../../site"), func(h *Host) { h.MaxRunBytes = c.max }, 0)
+		if w.a.maxRunBytes != c.max {
+			t.Fatalf("the limit: %d", w.a.maxRunBytes)
+		}
+		w.writeRun("Stratos.acrdrive", run, time.Now())
+		text, isError := w.call("run_overview", `{"run":"Stratos.acrdrive"}`)
+		want := `{"error":"too-large","message":"This run's file is larger than the companion app reads, so it cannot be ` +
+			`analysed. Other runs can be."}`
+		if (text == want) != c.tooLarge || (c.tooLarge && !isError) {
+			t.Errorf("limit %d, a run of %d bytes: %v %.300s", c.max, len(run), isError, text)
+		}
+	}
+}
