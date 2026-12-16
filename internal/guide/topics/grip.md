@@ -2,7 +2,7 @@
 
 ## Ask first
 
-- `unused_grip`, and every grip value, takes two required arguments: `road` (dry, wet, snow or unknown) and `tyre` (one of the car's tyre ids, or unknown). Ask the player for both. Never guess them: the game records neither the road's surface nor the tyres.
+- `unused_grip`, and every grip value, takes two required arguments: `road` (dry, wet, snow or unknown; dry tarmac and dry gravel are both `dry`) and `tyre` (one of the car's tyre ids, or unknown). Ask the player for both. Never guess them: the game records neither the road's surface nor the tyres.
 - The limit slip angle is about 10 degrees for tarmac tyres, 12.5 for wet tyres and 31 for gravel tyres, so a wrong tyre gives a wrong answer.
 - Anything but `dry` answers "not known for this road yet". `unknown` tyres answer "not known".
 - Where the wheels' size in the run does not fit the named tyre, the answer says so and gives nothing. Tyres of the same size cannot be told apart this way.
@@ -17,7 +17,7 @@
 ## Unused grip
 
 - A place with unused grip: at least 0.5 s above 30 km/h, the throttle under 95 %, and both axles' slide share under 0.30, up to the stage's finish. Places are ordered by (1 - the larger slide share) × time.
-- Tested on four runs on tarmac and gravel: of the time it marks, 98 to 100 % was really under 70 % of the grip. It finds only part of that time: 39 to 86 % of it on three runs. So what it shows is right, and it misses some.
+- Tested on four runs on tarmac and gravel. On those runs nearly all the time it marked was really under 70 % of the grip, and it missed some.
 - One rule for every car; it was not tested car by car.
 - Call it "unused grip". It is not lost time.
 - A crest, a narrow road, the next corner or waiting for the car to turn are also reasons for unused grip. Look at the pedals, the steering, the road (`road.crest`) and the corner at each place before you name a cause.

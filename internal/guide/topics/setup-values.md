@@ -2,7 +2,7 @@
 
 `setup` gives a setup's values with their range and default, and what the model calculates from them: ride height, rake, wheel rate, ride frequency, camber, toe, free travel to each stop, axle weight at rest, gearing, roll centre, front and rear roll stiffness and damping ratio, and how these change along the travel. It takes the run's setup, a default setup, or one of the player's own from the game's save file, optionally with some values changed, or against a second setup. It gives the model's values at rest, not a new run: how the car would behave on the road with other values is not known to the tools.
 
-A setting's id is `Section.Axle.Name`, such as `Suspensions.Front.SpringStiffness`; Axle is Front, Rear or, for a centre differential, Centre. Not every car has every setting. A surface can narrow a setting's range: Spring Stiffness on gravel on six cars.
+A setting's id is `Section.Axle.Name`, such as `Suspensions.Front.SpringStiffness`; Axle is Front, Rear, Centre for a centre differential, or BrakesMain and GearboxMain for a setting of the whole car. Not every car has every setting. A surface can narrow a setting's range: Spring Stiffness on gravel on six cars.
 
 ## Springs
 
@@ -12,7 +12,6 @@ A setting's id is `Section.Axle.Name`, such as `Suspensions.Front.SpringStiffnes
 ## Dampers
 
 - Slow Bump, Slow Rebound, Fast Bump, Fast Rebound (`Dampers.<Axle>.*`, N·s/m): the damper's rate below (slow) and above (fast) its knee speed, compressing (bump) and extending (rebound).
-- Bump Transition, Rebound Transition (m/s), on the Fiat 131 Abarth, the Lancia Delta Integrale and the Subaru Impreza: the knee speeds. The model does not use these two settings. Other cars have fixed knee speeds of their own.
 - The dampers do not change where the car rests, and the setup check cannot see them.
 
 ## Anti-roll bars
@@ -27,8 +26,8 @@ A setting's id is `Section.Axle.Name`, such as `Suspensions.Front.SpringStiffnes
 
 ## Brakes
 
-- Front Bias (`Brakes.BrakesMain.FrontBias`): the front brake bias, in steps of 0.005 from 0.25 to 0.75. The run records it as `brakes.bias`, the same through the run.
-- `brakes.frontShare` is the front tyres' share of the braking force in the run. It is not the bias: engine braking and locked wheels are in it, and braking hard without locking it is up to 37 points over the bias on the recorded runs.
+- Front Bias (`Brakes.BrakesMain.FrontBias`): the front brake bias, in steps of 0.005 from 0.25 to 0.75. The run records it as `brakes.bias` in percent (0.53 is 53), the same through the run; on a car without the setting it is 50.
+- `brakes.frontShare` is the front tyres' share of the braking force in the run. It is not the bias: engine braking and locked wheels are in it, and braking hard with no wheel locked it differs from the bias on the recorded runs.
 - Discs, calipers, pads, master cylinders, the proportioning valve and the Handbrake Force have no part in the model's forces. The handbrake is not in the data.
 
 ## Drivetrain

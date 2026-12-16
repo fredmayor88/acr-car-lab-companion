@@ -17,9 +17,10 @@
 ## The setup check
 
 - At the settled end of a standstill, the check compares the springs, the adjuster rings and the anti-roll bars of the setup with the spring compression the run recorded. It cannot see the dampers, camber or toe.
-- It also compares the recorded brake bias with the setup's Front Bias. A difference of more than half a step means another setup was driven. The bias does not change the suspension values.
+- It also compares the recorded brake bias with the setup's Front Bias. A difference of more than half a step means another setup was driven, but the springs, rings and bars still fit, so the model values are still given.
 - The check also refuses a setup when, with it, a wheel would be past the travel the setup allows in too many records.
-- A refused setup gives no model values. The answer says why, and the `setup` argument names the setup that was driven.
+- Without a long enough standstill the check gives no verdict.
+- When the check refuses the setup saved with the run, there are no model values; the answer says why. A setup named with the `setup` argument is always used, and the check's result for it is in the answer.
 
 ## Calculated values
 
@@ -37,4 +38,3 @@
 - Runs saved before the run file kept the tyres' forces and slips have no `tyre.slipRatio`, `tyre.slipAngle`, `tyre.forceAlong` or `tyre.forceSideways`. Every value that needs them answers "not known" for that run, with the reason.
 - Runs saved before the app sent the stage clock have no stage start: see above.
 - A file of an older page can hold a setup that lacks some of the car's settings. Such a setup is refused, never filled in from a default.
-- A file saved before the page knew a setup's surface holds an empty surface; the surface is then found from the setups list, the stage name, or the car's first default setup.

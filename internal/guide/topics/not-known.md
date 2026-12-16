@@ -10,7 +10,7 @@
 
 ## Calculated, but not given
 
-These were worked out and failed their check, so the tools answer "not known" with the reason. `list_measurements` gives each one's reason.
+These are not given: their check failed, or they could not be checked. The tools answer "not known" with the reason, and `list_measurements` gives each one's reason.
 
 - `road.roughness`, `road.bumps`: the road under the wheels.
 - `motion.cornerRadius`: the radius at each moment. `corners` gives each corner's radius.
@@ -34,5 +34,5 @@ These were worked out and failed their check, so the tools answer "not known" wi
 ## Limits of the corner list
 
 - A corner is a piece of the driven path that turns by at least 30 degrees with a radius of 400 m or less. Gentler bends are not corners.
-- A bend with a spin in it is left out: a car that spins draws a path that is no road's.
-- A corner cut by the stage's start or finish lacks the part that is missing.
+- A bend with a spin in it, or where the car stands (under 5 km/h), is left out: such a path is no road's.
+- A corner cut by the stage's start or finish has no length and no turn in degrees; its speeds cover only the part inside the stage.

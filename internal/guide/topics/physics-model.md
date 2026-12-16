@@ -1,6 +1,6 @@
 # The physics model
 
-The model is the site's model of the game's suspension and tyres, read from the game's files and its program (game version 0.7) and checked against recorded runs where a recording can show it. The game's physics is the engine of the first Assetto Corsa. The model explains cause and effect in the suspension; it does not simulate a run. Where a part was never checked in the running game, this topic says so.
+The model is the site's model of the game's suspension and tyres, read from the game's files and its program (game version 0.7) and checked against recorded runs where a recording can show it. The model explains cause and effect in the suspension; it does not simulate a run. Where a part was never checked in the running game, this topic says so.
 
 ## Geometry (kinematics)
 

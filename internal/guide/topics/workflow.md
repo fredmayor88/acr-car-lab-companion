@@ -4,7 +4,7 @@
 
 - `list_runs` gives the saved runs: file name, car, stage, date, stage time, setup name. Use the file name as it is.
 - `run_overview` gives the stage, time, distance, car, tyres, setup name, the setup check, the corners, the counts of events, and which measurements this run lacks and why.
-- The first question about a run prepares it: about 15 s for a stage of 3.5 minutes. The last two runs are kept. An answer "Still calculating" asks for the same call again with the same arguments.
+- The first question about a run prepares it: about 15 s for a stage of about 3.5 minutes. The last two runs are kept. An answer "Still calculating" asks for the same call again with the same arguments.
 
 ## The car and the setup
 
@@ -32,7 +32,7 @@
 - Look at several measurements in the same place before you name a cause. One number alone is a description, not a cause.
 - Look at what the driver did there too: `driver.throttle`, `driver.brake`, `driver.steering`, `driver.gear`.
 - A corner with a hit or a landing in it was not driven cleanly: its speeds are not those of a clean corner.
-- Values from the model are worked out from the setup the check accepted. If the check refused the setup, say so.
+- Values from the model use the setup in `run_overview`. A setup named with the `setup` argument is used even when the check says it does not fit, and a setup the check could not judge is used too: pass the check's result on with the values.
 
 ## Writing the answer
 

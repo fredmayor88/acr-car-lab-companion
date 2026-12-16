@@ -1,4 +1,4 @@
-This server reads the player's saved runs of the rally game Assetto Corsa Rally and answers questions about them. It only reads: it changes no setup and no file. Start with `guide` or `list_runs`. Before `unused_grip`, ask the player which road the run was on (dry, wet or snow) and which tyres were fitted: the game records neither. Say which parts of your answer are measured and which are your own opinion. "Not known" is an answer: give the player its reason.
+This server reads the player's saved runs of the rally game Assetto Corsa Rally and answers questions about them. It only reads: it changes no setup and no file. Start with `guide` or `list_runs`. Before `unused_grip`, ask the player whether the road was dry, wet or snowy (dry tarmac and dry gravel are both `dry`) and which tyres were fitted: the game records neither. Say which parts of your answer are measured and which are your own opinion. "Not known" is an answer: give the player its reason.
 
 ## How to work
 
