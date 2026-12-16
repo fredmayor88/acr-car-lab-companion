@@ -431,6 +431,19 @@ func TestWithoutFolders(t *testing.T) {
 		`read d:/runs/a.acrdrive: EOF`: `read a.acrdrive: EOF`,
 		`stat C:\: no`:                 `stat : no`,
 		`no path here: 1:2`:            `no path here: 1:2`,
+		// a path that ends at a folder loses that folder too
+		`stat C:\Users\Somebody: x`:                         `stat : x`,
+		`stat C:\Users\Some Body: x`:                        `stat : x`,
+		`stat C:\Users\some.body: x`:                        `stat : x`,
+		`open C:\Users\Somebody\Documents\acr-recordings`:   `open `,
+		`open C:/Users/Somebody/Documents: x`:               `open : x`,
+		`list \\server\share\Somebody\Runs`:                 `list `,
+		`list \\server\share\Somebody\Runs\a b.acrdrive: x`: `list a b.acrdrive: x`,
+		`list //server/share/Somebody/Runs: x`:              `list : x`,
+		`open C:\Users\Somebody\x.acrdrive failed`:          `open x.acrdrive failed`,
+		`copy C:\a\x.acrdrive C:\Users\Somebody: x`:         `copy x.acrdrive : x`,
+		`escaped "C:\\Users\\Somebody\\x.acrdrive.gz"`:      `escaped "x.acrdrive.gz"`,
+		`see https://example.com/a`:                         `see https://example.com/a`,
 	} {
 		if got := withoutFolders(in); got != want {
 			t.Errorf("withoutFolders(%q) = %q, want %q", in, got, want)
@@ -477,7 +490,7 @@ func TestLogHoldsNoArgumentsAndNoFolders(t *testing.T) {
 func TestToolsErrorEndsServe(t *testing.T) {
 	l := newLogs()
 	a := &stand{err: errors.New("the site's modules did not load")}
-	err := Serve(context.Background(), strings.NewReader(""), io.Discard, Options{Analysis: a, Logf: l.Logf})
+	err := Serve(context.Background(), strings.NewReader(""), io.Discard, Options{Enabled: on, Analysis: a, Logf: l.Logf})
 	if err == nil {
 		t.Fatal("no error")
 	}
@@ -564,10 +577,18 @@ func TestDamagedLinesOnTheInput(t *testing.T) {
 	if got := r.read(t); got != `{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}` {
 		t.Fatalf("got %s", got)
 	}
-	r.send(t, `{"hello":1}`)
+	r.send(t, `{"jsonrpc":"2.0","id":3,"method":5}`)
 	if got := r.read(t); got != `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}` {
 		t.Fatalf("got %s", got)
 	}
+	r.send(t, `[1]`)
+	if got := r.read(t); got != `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}` {
+		t.Fatalf("got %s", got)
+	}
+	// without a method a line is shaped like a response, and a response is never answered: the next line read is
+	// the answer to initialize
+	r.send(t, `{"hello":1}`)
+	r.send(t, `{"jsonrpc":"2.0","id":7,"error":{"code":"bad"}}`)
 	r.send(t, ``) // an empty line is no message, and gets no answer
 	r.initialize(t)
 	r.send(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_runs","arguments":{}}}`)
@@ -575,6 +596,7 @@ func TestDamagedLinesOnTheInput(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 	r.logs.waitFor(t, "damaged line")
+	r.logs.waitFor(t, "a line without a method on the input was skipped")
 	r.in.Close()
 	select {
 	case err := <-r.done:
@@ -663,4 +685,68 @@ func TestServerEndCancelsTheCalculation(t *testing.T) {
 	}
 	l.waitFor(t, "call measure", "no answer, the server ended")
 	l.waitFor(t, "mcp ended: stopped")
+}
+
+func TestNilEnabledOrAnalysisIsAnError(t *testing.T) {
+	a := &stand{tools: testTools, answer: echo}
+	for name, o := range map[string]Options{"Enabled": {Analysis: a}, "Analysis": {Enabled: on}} {
+		if err := Serve(context.Background(), strings.NewReader(""), io.Discard, o); err == nil {
+			t.Errorf("no error without %s", name)
+		}
+	}
+	if a.calls.Load() != 0 {
+		t.Fatal("the analysis was called")
+	}
+}
+
+func TestOffWhileWaitingKeepsTheResult(t *testing.T) {
+	var enabled atomic.Bool
+	enabled.Store(true)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	a := &stand{tools: testTools, answer: func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+		close(started)
+		<-release
+		return echo(ctx, tool, args)
+	}}
+	s := start(t, Options{Enabled: enabled.Load, Analysis: a, Wait: 5 * time.Second}, "")
+
+	out := make(chan *sdk.CallToolResult, 1)
+	go func() {
+		res, err := callCtx(context.Background(), s, "measure", `{"run":"a.acrdrive"}`)
+		if err != nil {
+			res = text(err.Error(), true)
+		}
+		out <- res
+	}()
+	<-started
+	enabled.Store(false) // switched off while the call waits
+	close(release)
+	res := <-out
+	want := `Turn on "Enable MCP (experimental)" in the menu of ACR Setup Studio Companion, next to the clock.`
+	if !res.IsError || textOf(t, res) != want {
+		t.Fatalf("error %v, %q", res.IsError, textOf(t, res))
+	}
+
+	enabled.Store(true)
+	res = call(t, s, "measure", `{"run":"a.acrdrive"}`)
+	sameJSON(t, textOf(t, res), `{"tool":"measure","args":{"run":"a.acrdrive"}}`)
+	if a.calls.Load() != 1 {
+		t.Fatalf("calculated %d times: the result was not kept", a.calls.Load())
+	}
+}
+
+func TestNoArgumentsReachTheAnalysisAsAnEmptyObject(t *testing.T) {
+	got := make(chan string, 1)
+	a := &stand{tools: testTools, answer: func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+		got <- string(args)
+		return json.RawMessage(`{}`), nil
+	}}
+	r := startRaw(t, Options{Enabled: on, Analysis: a})
+	r.initialize(t)
+	r.send(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_runs"}}`)
+	r.read(t)
+	if args := <-got; args != "{}" {
+		t.Fatalf("the analysis got %q", args)
+	}
 }

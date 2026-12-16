@@ -37,7 +37,7 @@ type Tool struct {
 // Options of Serve.
 type Options struct {
 	Version  string
-	Enabled  func() bool // read at every call; nil: always on
+	Enabled  func() bool // read at every call, and again before a result is given; required
 	Analysis Analysis
 	Logf     func(string, ...any) // nil: no log
 	// Wait is how long a call waits for its calculation before it answers stillText; 0: 40 s.
@@ -67,6 +67,9 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 	if o.Analysis == nil {
 		return errors.New("mcp: no analysis")
 	}
+	if o.Enabled == nil {
+		return errors.New("mcp: no Enabled")
+	}
 	tools, err := toolsOf(o.Analysis)
 	if err != nil {
 		logf("mcp could not start: the tools could not be read: %s", withoutFolders(err.Error()))
@@ -79,9 +82,6 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 		Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}},
 	})
 	s := &server{ctx: ctx, logf: logf, enabled: o.Enabled, wait: o.Wait}
-	if s.enabled == nil {
-		s.enabled = func() bool { return true }
-	}
 	if s.wait <= 0 {
 		s.wait = defaultWait
 	}
@@ -137,6 +137,9 @@ type server struct {
 func (s *server) call(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 	began := time.Now()
 	tool, args := req.Params.Name, req.Params.Arguments
+	if len(bytes.TrimSpace(args)) == 0 {
+		args = json.RawMessage("{}")
+	}
 	what := tool + runNames(args)
 	if !s.enabled() {
 		s.logf("call %s took %s: off", what, since(began))
@@ -150,7 +153,16 @@ func (s *server) call(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallT
 	timer := time.NewTimer(s.wait)
 	defer timer.Stop()
 
-	r, ready := s.works.get(callCtx, timer.C, tool, args)
+	w, ready := s.works.wait(callCtx, timer.C, tool, args)
+	if ready && !s.enabled() {
+		// switched off while the call waited: no run data goes out, and the result stays kept for a call when on
+		s.logf("call %s took %s: off", what, since(began))
+		return text(offText, true), nil
+	}
+	var r result
+	if ready {
+		r = s.works.take(w)
+	}
 	took := since(began)
 	switch {
 	case !ready && callCtx.Err() != nil:
@@ -184,11 +196,86 @@ func (s *server) calculated(tool string, args json.RawMessage, took time.Duratio
 	}
 }
 
-// folders matches the folders of a Windows path, from the drive letter to the last separator.
-var folders = regexp.MustCompile(`(?i)\b[a-z]:[\\/](?:[^\\/:*?"<>|\r\n]+[\\/])*`)
+// withoutFolders removes the Windows paths in s (C:\..., C:/..., \\server\..., //server/...), and keeps only their
+// file names: the log holds no folder and no user name. The last part of a path stays only when it is a file name with
+// an extension, and not right under a Users folder (a user name can hold a dot). A part without a ':' after it runs to
+// the end of s, or to the next path.
+func withoutFolders(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		n := pathStart(s, i)
+		if n == 0 {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		i += n
+		parent := ""
+		for {
+			k := i
+			for k < len(s) && !isSeparator(s[k]) && !endsPath(s, k) {
+				k++
+			}
+			if k < len(s) && isSeparator(s[k]) { // a folder
+				if k > i {
+					parent = s[i:k]
+				}
+				i = k + 1
+				continue
+			}
+			if name := fileName(s[i:k], parent); name != "" {
+				b.WriteString(name)
+				i += len(name)
+			} else {
+				i = k
+			}
+			break
+		}
+	}
+	return b.String()
+}
 
-// withoutFolders keeps only the file names of the paths in s: the log holds no folder and no user name.
-func withoutFolders(s string) string { return folders.ReplaceAllString(s, "") }
+// pathStart gives the length of the start of a path at s[i] (a drive, or the two separators of a network path), or 0.
+func pathStart(s string, i int) int {
+	if i > 0 && (isWordByte(s[i-1]) || s[i-1] == ':') { // a word goes on, or a URL's "://"
+		return 0
+	}
+	if i+2 < len(s) && isLetter(s[i]) && s[i+1] == ':' && isSeparator(s[i+2]) {
+		return 3
+	}
+	if i+2 < len(s) && isSeparator(s[i]) && s[i+1] == s[i] && !isSeparator(s[i+2]) {
+		return 2
+	}
+	return 0
+}
+
+// endsPath tells the bytes no part of a path holds, and a space before another path.
+func endsPath(s string, k int) bool {
+	return strings.IndexByte(":*?\"<>|\r\n", s[k]) >= 0 || s[k] == ' ' && pathStart(s, k+1) > 0
+}
+
+// fileNamePart is a file name with an extension at the start of a path's last part; what follows it is no longer
+// the path.
+var fileNamePart = regexp.MustCompile(`^.*?(?:\.[A-Za-z0-9]{1,10})+(?:$|[^A-Za-z0-9])`)
+
+// fileName gives the file name at the start of a path's last part, or "".
+func fileName(part, parent string) string {
+	if strings.EqualFold(parent, "Users") {
+		return ""
+	}
+	m := fileNamePart.FindString(part)
+	if m == "" {
+		return ""
+	}
+	if c := m[len(m)-1]; !isWordByte(c) {
+		m = m[:len(m)-1]
+	}
+	return m
+}
+
+func isSeparator(c byte) bool { return c == '\\' || c == '/' }
+func isLetter(c byte) bool    { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
+func isWordByte(c byte) bool  { return isLetter(c) || '0' <= c && c <= '9' || c == '_' }
 
 func whyEnded(cause error) string {
 	switch {
@@ -280,13 +367,17 @@ func addTool(srv *sdk.Server, t *sdk.Tool, h sdk.ToolHandler) (err error) {
 const maxLine = sdk.DefaultMaxLineLength
 
 // readLines passes the lines of in to pw, the library's input. A line that is not a JSON-RPC message would end the
-// library's session, so it is answered on out with a JSON-RPC error and skipped. Empty lines are skipped.
+// library's session, so it is answered on out with a JSON-RPC error and skipped; one without a method (a response,
+// or shaped like one) is skipped without an answer. Empty lines are skipped.
 func readLines(in io.Reader, pw *io.PipeWriter, out io.Writer, logf func(string, ...any)) {
 	r := bufio.NewReaderSize(in, 64<<10)
 	for {
 		line, size, err := readLine(r)
 		if msg := bytes.TrimSpace(line); len(msg) > 0 || size > maxLine {
-			if code := damaged(msg, size); code != 0 {
+			if code := damaged(msg, size); code == noMethod {
+				// shaped like a response, and a response is never answered
+				logf("mcp: a line without a method on the input was skipped (%d bytes)", size)
+			} else if code != 0 {
 				logf("mcp: a damaged line on the input was skipped (%d bytes)", size)
 				fmt.Fprintf(out, `{"jsonrpc":"2.0","id":null,"error":{"code":%d,"message":%q}}`+"\n", code, errorMessages[code])
 			} else if _, werr := pw.Write(append(msg, '\n')); werr != nil {
@@ -325,7 +416,10 @@ var errorMessages = map[int64]string{
 	jsonrpc.CodeInvalidRequest: "Invalid Request",
 }
 
-// damaged gives the JSON-RPC error code of a line that is no message, or 0.
+// noMethod is what damaged gives for a line that is no message and has no method: it is not answered.
+const noMethod = 1
+
+// damaged gives the JSON-RPC error code of a line that is no message, noMethod, or 0 for a message.
 func damaged(msg []byte, size int) int64 {
 	if size > maxLine || !json.Valid(msg) {
 		return jsonrpc.CodeParseError
@@ -335,17 +429,33 @@ func damaged(msg []byte, size int) int64 {
 		if json.Unmarshal(msg, &batch) != nil || len(batch) == 0 {
 			return jsonrpc.CodeInvalidRequest
 		}
+		code := int64(0)
 		for _, m := range batch {
-			if _, err := jsonrpc.DecodeMessage(m); err != nil {
-				return jsonrpc.CodeInvalidRequest
+			switch c := damagedOne(m); {
+			case c == jsonrpc.CodeInvalidRequest:
+				return c
+			case c != 0:
+				code = c
 			}
 		}
+		return code
+	}
+	return damagedOne(msg)
+}
+
+// damagedOne is damaged for one message of valid JSON.
+func damagedOne(msg []byte) int64 {
+	if _, err := jsonrpc.DecodeMessage(msg); err == nil {
 		return 0
 	}
-	if _, err := jsonrpc.DecodeMessage(msg); err != nil {
-		return jsonrpc.CodeInvalidRequest
+	var m map[string]json.RawMessage
+	if json.Unmarshal(msg, &m) != nil {
+		return jsonrpc.CodeInvalidRequest // not an object
 	}
-	return 0
+	if _, ok := m["method"]; !ok {
+		return noMethod
+	}
+	return jsonrpc.CodeInvalidRequest
 }
 
 // lockedWriter writes whole messages: the library's and readLines' answers do not mix.

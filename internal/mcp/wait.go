@@ -38,7 +38,7 @@ type works struct {
 	freed chan struct{} // closed and replaced when a calculation ends or is forgotten: a place may be free
 	// for the tests
 	changed chan struct{} // closed and replaced at every change below or above
-	waiting int           // calls waiting in get
+	waiting int           // calls waiting in wait
 	endedN  int           // calculations ended in all
 }
 
@@ -56,9 +56,9 @@ func newWorkKeeper(ctx context.Context, run func(context.Context, string, json.R
 		all: map[string]*work{}, freed: make(chan struct{}), changed: make(chan struct{})}
 }
 
-// get gives the result of tool with args. ready is false when timeout came first, or ctx ended; the calculation goes
-// on either way.
-func (ws *works) get(ctx context.Context, timeout <-chan time.Time, tool string, args json.RawMessage) (r result, ready bool) {
+// wait waits for the calculation of tool with args, started now, joined, or kept from before. ready is false when
+// timeout came first, or ctx ended; the calculation goes on either way. A ready one is still kept: take gives it.
+func (ws *works) wait(ctx context.Context, timeout <-chan time.Time, tool string, args json.RawMessage) (w *work, ready bool) {
 	key := keyOf(tool, args)
 	ws.mu.Lock()
 	for {
@@ -82,10 +82,10 @@ func (ws *works) get(ctx context.Context, timeout <-chan time.Time, tool string,
 		case <-freed:
 		case <-timeout:
 			ws.stopWaiting()
-			return result{}, false
+			return nil, false
 		case <-ctx.Done():
 			ws.stopWaiting()
-			return result{}, false
+			return nil, false
 		}
 		ws.mu.Lock()
 		ws.waiting--
@@ -98,30 +98,36 @@ func (ws *works) stopWaiting() {
 	ws.mu.Unlock()
 }
 
-// await waits for w, and takes its result if it ended.
-func (ws *works) await(ctx context.Context, timeout <-chan time.Time, w *work) (result, bool) {
+// await waits for w.
+func (ws *works) await(ctx context.Context, timeout <-chan time.Time, w *work) (*work, bool) {
 	ws.mu.Lock()
 	ws.waiting++
 	ws.note(false)
 	ws.mu.Unlock()
-	cancelled := false
 	select {
 	case <-w.done:
 	case <-timeout:
 	case <-ctx.Done():
-		cancelled = true
 	}
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 	ws.waiting--
-	if cancelled || !isClosed(w.done) {
+	// ctx is asked again: when the result and the cancel came together, select may have picked the result
+	if ctx.Err() != nil || !isClosed(w.done) {
 		// a call given up on takes nothing: its answer would not reach anyone
-		return result{}, false
+		return nil, false
 	}
+	return w, true
+}
+
+// take gives the result of w, which ended, and forgets it: a result is given once.
+func (ws *works) take(w *work) result {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
 	if ws.all[w.key] == w {
 		ws.drop(w)
 	}
-	return w.r, true
+	return w.r
 }
 
 // start runs a new calculation. ws.mu is held.
@@ -173,7 +179,9 @@ func (ws *works) safeRun(tool string, args json.RawMessage) (r result) {
 	return result{answer: answer, err: err}
 }
 
-// forgetOldestEnded forgets the result that ended first, if any. ws.mu is held.
+// forgetOldestEnded forgets the result that ended first, if any. ws.mu is held. A known limit: a new calculation
+// that needs a place throws away a finished result nobody took yet. The real engine does one calculation at a time,
+// so eight kept ones are rare.
 func (ws *works) forgetOldestEnded() {
 	var oldest *work
 	for _, w := range ws.all {

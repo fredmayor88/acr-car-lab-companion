@@ -364,3 +364,32 @@ func (ws *works) kept() int {
 	defer ws.mu.Unlock()
 	return len(ws.all)
 }
+
+// A call cancelled when its result is there takes nothing, even when the result and the cancel came together.
+func TestCancelledCallTakesNothingEvenWhenEnded(t *testing.T) {
+	g := newGate(t)
+	ws := newWorks(t, g.run)
+	ws.get(context.Background(), expired(), "events", nil)
+	g.finish(t, g.waitStarted(t), `{"n":1}`)
+	ws.waitEnded(t, 1)
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for range 50 {
+		if _, ready := ws.get(cancelled, never, "events", nil); ready {
+			t.Fatal("a cancelled call took the result")
+		}
+	}
+	if r, ready := ws.get(context.Background(), never, "events", nil); !ready || string(r.answer) != `{"n":1}` {
+		t.Fatalf("got %s, ready %v", r.answer, ready)
+	}
+}
+
+// get waits for the result of tool with args and takes it, as a call does when the checkbox stays on.
+func (ws *works) get(ctx context.Context, timeout <-chan time.Time, tool string, args json.RawMessage) (result, bool) {
+	w, ready := ws.wait(ctx, timeout, tool, args)
+	if !ready {
+		return result{}, false
+	}
+	return ws.take(w), true
+}
