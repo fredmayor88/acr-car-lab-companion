@@ -15,6 +15,7 @@ import (
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/applog"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/bridge"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/game"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/guide"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/mcp"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/settings"
 )
@@ -118,10 +119,12 @@ func serveMCP(in io.Reader, out io.Writer, args []string, p mcpPlaces, files fs.
 	}
 	defer a.Close()
 	err = mcp.Serve(context.Background(), in, out, mcp.Options{
-		Version:  version,
-		Enabled:  func() bool { return load().MCP },
-		Analysis: a,
-		Logf:     lg.Printf,
+		Version:      version,
+		Enabled:      func() bool { return load().MCP },
+		Analysis:     guide.With(a),
+		Logf:         lg.Printf,
+		Instructions: guide.Instructions(),
+		Skills:       []mcp.Skill{guide.Skill()},
 	})
 	if err != nil {
 		return 1 // Serve logged why

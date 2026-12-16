@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/guide"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/jsengine"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/settings"
 )
@@ -233,11 +234,26 @@ func TestMCPProcess(t *testing.T) {
 
 	c := startMCPChild(t, places, "--mcp --nope")
 	began := time.Now()
-	c.request("initialize", `{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}`)
+	init := c.request("initialize", `{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}`)
 	t.Logf("initialize answered %s after the start", time.Since(began))
+	var initRes struct {
+		Instructions string
+		Capabilities struct{ Extensions map[string]any }
+	}
+	if err := json.Unmarshal(init, &initRes); err != nil || initRes.Instructions != guide.Instructions() ||
+		initRes.Capabilities.Extensions["io.modelcontextprotocol/skills"] == nil {
+		t.Errorf("initialize: %v %.300s", err, init)
+	}
 	fmt.Fprintln(c.in, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	if list := c.request("tools/list", `{}`); !strings.Contains(string(list), `"name":"run_info"`) {
+	if list := c.request("tools/list", `{}`); !strings.Contains(string(list), `"name":"run_info"`) || !strings.Contains(string(list), `"name":"guide"`) {
 		t.Errorf("tools/list: %s", list)
+	}
+	// the guide, from Go
+	if text, isError := c.call("guide", `{"topic":"grip"}`); isError || !strings.HasPrefix(text, "# Grip and its limits") {
+		t.Errorf("guide: %v %.100s", isError, text)
+	}
+	if list := c.request("skills/list", `{}`); !strings.Contains(string(list), `"uri":"skill://acr-run-analysis/SKILL.md"`) {
+		t.Errorf("skills/list: %.300s", list)
 	}
 
 	// a question that reads a run of the folder the settings name
@@ -268,6 +284,9 @@ func TestMCPProcess(t *testing.T) {
 	writeSettings(t, places.appDir, set)
 	if text, isError := c.call("list_runs", `{}`); !isError || !strings.Contains(text, `Turn on "Enable MCP (experimental)"`) {
 		t.Errorf("off: %v %s", isError, text)
+	}
+	if text, isError := c.call("guide", `{}`); !isError || !strings.Contains(text, `Turn on "Enable MCP (experimental)"`) {
+		t.Errorf("the guide when off: %v %s", isError, text)
 	}
 	// the default folder when the settings name none
 	set.MCP, set.RunsDir = true, ""
