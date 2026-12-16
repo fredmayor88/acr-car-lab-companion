@@ -56,7 +56,8 @@ type HostFunc func(args []json.RawMessage) (any, error)
 //
 // A call cancelled while it runs is interrupted wherever its JavaScript is. That can leave a module's own state half
 // written, and promise jobs queued, so the engine then starts again from a new VM: the modules loaded so far are
-// loaded again and the host functions given again. Whatever the modules kept in memory is gone after a cancelled call.
+// loaded again and the host functions given again. The same happens after a call that met promise jobs that never end
+// (a stuck call). Whatever the modules kept in memory is gone after a cancelled or a stuck call.
 type Engine struct {
 	files fs.FS
 	reqs  chan *request
@@ -380,7 +381,7 @@ func importModule(vm *quickjs.VM, name, module string) error {
 		}
 		n, err := vm.ExecutePendingJobs()
 		if err != nil {
-			return drainError(err)
+			return drainError(n, err)
 		}
 		if n == 0 {
 			return fmt.Errorf("jsengine: %s did not finish loading: its top-level await never ended", module)
@@ -418,7 +419,7 @@ func (e *Engine) Call(ctx context.Context, name, fn string, args ...any) (json.R
 			}
 			n, err := vm.ExecutePendingJobs()
 			if err != nil {
-				return nil, drainError(err)
+				return nil, drainError(n, err)
 			}
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -475,15 +476,19 @@ type stuckError struct{ err error }
 func (e *stuckError) Error() string { return e.err.Error() }
 func (e *stuckError) Unwrap() error { return e.err }
 
-// drainError is the error of ExecutePendingJobs: a JavaScript exception, an interrupt, or (an error that is not
-// JavaScript's) the wrapper's "aborted draining after 1048576 pending jobs" when jobs keep making new ones. Such
-// jobs were left by an earlier call and would stop every later drain, so the VM is stuck.
-func drainError(err error) error {
+// maxDrainJobs is how many jobs ExecutePendingJobs runs at most in one drain (the wrapper's own limit).
+const maxDrainJobs = 1 << 20
+
+// drainError is the error of ExecutePendingJobs, which ran n jobs: a JavaScript exception, an interrupt, or the
+// wrapper's "aborted draining after 1048576 pending jobs" (an error that is not JavaScript's) when jobs keep making new
+// ones. Such jobs were left by an earlier call and would stop every later drain, so the VM is stuck. A drain that ran
+// the limit of jobs is stuck too when one of its jobs threw: the wrapper then gives that job's error instead.
+func drainError(n int, err error) error {
 	var qe *quickjs.Error
-	if errors.As(err, &qe) {
+	if n < maxDrainJobs && errors.As(err, &qe) {
 		return jsError(err)
 	}
-	return &stuckError{err}
+	return &stuckError{jsError(err)}
 }
 
 // jsError makes an error of the engine into an *Error.

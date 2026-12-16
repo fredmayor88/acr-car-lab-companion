@@ -461,6 +461,37 @@ func TestJobsLeftBehindByACallDoNotStopTheEngine(t *testing.T) {
 	}
 }
 
+// A drain that ran its limit of jobs leaves a VM whose jobs never end, also when one of the jobs threw: the wrapper
+// then gives that job's JavaScript error, not its "aborted draining" error.
+func TestADrainAtTheJobLimitIsStuckAlsoWhenAJobThrew(t *testing.T) {
+	jsErr := &quickjs.Error{Name: "TypeError", Message: "x is not a function"}
+	plain := errors.New("quickjs: aborted draining after 1048576 pending jobs")
+	for _, c := range []struct {
+		n     int
+		err   error
+		stuck bool
+	}{
+		{1 << 20, jsErr, true},
+		{1<<20 + 1, jsErr, true},
+		{1 << 20, plain, true},
+		{12, plain, true}, // not JavaScript's: the wrapper's own
+		{1<<20 - 1, jsErr, false},
+		{3, jsErr, false},
+	} {
+		err := drainError(c.n, c.err)
+		var stuck *stuckError
+		if errors.As(err, &stuck) != c.stuck {
+			t.Errorf("drainError(%d, %v) = %T %v, stuck want %v", c.n, c.err, err, err, c.stuck)
+		}
+		if !c.stuck {
+			var je *Error
+			if !errors.As(err, &je) || je.Name != "TypeError" {
+				t.Errorf("drainError(%d, %v) = %v, want the JavaScript error", c.n, c.err, err)
+			}
+		}
+	}
+}
+
 func TestACancelledWaitingCallReturnsAtOnceAndNeverRuns(t *testing.T) {
 	e := testEngine(t)
 	started := signals(t, e)
