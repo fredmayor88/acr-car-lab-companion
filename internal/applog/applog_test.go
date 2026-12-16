@@ -147,6 +147,25 @@ func TestHidingWholeWords(t *testing.T) {
 	}
 }
 
+// Where the longer key matches but is not a whole word, a shorter key at the same start still can be.
+func TestHidingTheShorterKeyAtTheSameStart(t *testing.T) {
+	words := map[string]string{"fred": "%USERNAME%", "fred.DESKTOP-12AB": "%USERNAME%.%COMPUTERNAME%"}
+	l := OpenHiding(t.TempDir(), "mcp", fixedClock, nil, words)
+	defer l.Close()
+	for _, c := range []struct{ in, want string }{
+		{"fred.DESKTOP-12AB", "%USERNAME%.%COMPUTERNAME%"},                         // the longer key, whole
+		{"fred.desktop-12ab said", "%USERNAME%.%COMPUTERNAME% said"},               // any letter case
+		{"fred.DESKTOP-12ABc", "%USERNAME%.DESKTOP-12ABc"},                         // the longer one is part of a word: the shorter is whole
+		{"Fred.DESKTOP-12AB7 and fred", "%USERNAME%.DESKTOP-12AB7 and %USERNAME%"}, //
+		{"xfred.DESKTOP-12ABc fredx", "xfred.DESKTOP-12ABc fredx"},                 // neither is whole
+		{"fred.DESKTOP-12ABc.fred.DESKTOP-12AB", "%USERNAME%.DESKTOP-12ABc.%USERNAME%.%COMPUTERNAME%"},
+	} {
+		if got := l.hidden(c.in); got != c.want {
+			t.Errorf("hidden(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
 func TestNoRotationAtExactly1MiB(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir, fixedClock, nil)

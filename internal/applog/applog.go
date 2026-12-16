@@ -34,6 +34,7 @@ type Log struct {
 	with    map[string]string // key -> replacement
 	words   *regexp.Regexp    // any word key, longest first, any letter case
 	wkeys   []string
+	wone    []*regexp.Regexp  // each word key alone, anchored at the start, any letter case; the order of wkeys
 	wwith   map[string]string // word key -> replacement
 	openErr error
 	closed  bool
@@ -53,12 +54,15 @@ func OpenNamed(dir, name string, now func() time.Time, hide map[string]string) *
 
 // OpenHiding is OpenNamed that also hides words: each key of words, in any letter case, mapped to its replacement,
 // but only as a whole word: where a letter or a digit stands right before or after it, it is part of another word
-// and stays. The keys of hide are hidden first, anywhere.
+// and stays; then a shorter key at the same start is tried, longest first. The keys of hide are hidden first, anywhere.
 func OpenHiding(dir, name string, now func() time.Time, hide, words map[string]string) *Log {
 	l := &Log{path: filepath.Join(dir, name+".log"), oldPath: filepath.Join(dir, name+"-old.log"), now: now, with: maps.Clone(hide),
 		wwith: maps.Clone(words)}
 	l.keys, l.hide = keysOf(hide)
 	l.wkeys, l.words = keysOf(words)
+	for _, k := range l.wkeys {
+		l.wone = append(l.wone, regexp.MustCompile("^(?i)"+regexp.QuoteMeta(k)))
+	}
 
 	if dir == "" {
 		l.openErr = errors.New("no folder is set")
@@ -189,10 +193,10 @@ func (l *Log) hidden(s string) string {
 		if loc == nil {
 			break
 		}
-		start, end := at+loc[0], at+loc[1]
-		if wordAt(s, start, end) {
+		start := at + loc[0]
+		if end, with, ok := l.wordFrom(s, start); ok {
 			out.WriteString(s[from:start])
-			out.WriteString(replacement(l.wkeys, l.wwith, s[start:end]))
+			out.WriteString(with)
 			from, at = end, end
 			continue
 		}
@@ -202,6 +206,18 @@ func (l *Log) hidden(s string) string {
 	}
 	out.WriteString(s[from:])
 	return out.String()
+}
+
+// wordFrom finds the longest word key that matches at s[start:] as a whole word: where a longer key matches but is
+// part of a word ("fred.DESKTOP-12ABc"), a shorter key at the same start ("fred") may still be whole.
+func (l *Log) wordFrom(s string, start int) (end int, with string, ok bool) {
+	for i, re := range l.wone {
+		loc := re.FindStringIndex(s[start:])
+		if loc != nil && wordAt(s, start, start+loc[1]) {
+			return start + loc[1], l.wwith[l.wkeys[i]], true
+		}
+	}
+	return 0, "", false
 }
 
 // wordAt tells whether s[start:end] is a whole word: no letter or digit right before or after it.
