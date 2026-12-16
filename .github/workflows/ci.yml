@@ -12,6 +12,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # the analysis tests set the app's answers against the site's in Node (Object.groupBy: Node 21 or newer)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - run: go vet ./...
       - run: go test ./...
       # the recorder, the bridge, the runs folder, the JavaScript engine, the analysis, the MCP server and the tray share state between goroutines; the race detector needs cgo
