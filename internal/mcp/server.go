@@ -194,7 +194,8 @@ func (s *server) call(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallT
 	switch {
 	case got == gaveUp:
 		s.logf("call %s took %s: no answer, %s", what, took, whyEnded(context.Cause(callCtx)))
-		return text(stillText, false), nil // reaches no one
+		// The library still sends this answer; the client cancelled the call and ignores it.
+		return text(stillText, false), nil
 	case got == later:
 		s.logf("call %s took %s: still calculating", what, took)
 		return text(stillText, false), nil

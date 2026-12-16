@@ -67,7 +67,7 @@ type work struct {
 type outcome int
 
 const (
-	gaveUp outcome = iota // the call's ctx ended: its answer reaches no one, and it takes nothing
+	gaveUp outcome = iota // the call's ctx ended: it takes nothing, and the client ignores its answer
 	later                 // the timeout came first: the call answers "still calculating", and the result is kept for it
 	ready                 // the result is there: take gives it
 )
@@ -140,7 +140,7 @@ func (ws *works) await(ctx context.Context, timeout <-chan time.Time, w *work) (
 	switch {
 	// ctx is asked again: when the result and the cancel came together, select may have picked the result
 	case ctx.Err() != nil:
-		// a call given up on takes nothing: its answer would not reach anyone. Nor does it keep the result for later.
+		// a call given up on takes nothing: the client ignores its answer. Nor does it keep the result for later.
 		if isClosed(w.done) && !w.promised && w.waiters == 0 && ws.all[w.key] == w {
 			ws.drop(w)
 		}
