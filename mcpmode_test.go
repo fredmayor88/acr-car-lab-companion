@@ -1,0 +1,398 @@
+//go:build windows
+
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"debug/pe"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/jsengine"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/settings"
+)
+
+// The environment of the test binary started again as the --mcp process: only this test file reads it, so the
+// release build has no way to be given other folders.
+const (
+	childEnv       = "ACR_COMPANION_TEST_MCP_CHILD"
+	childAppEnv    = "ACR_COMPANION_TEST_MCP_APP"
+	childRunsEnv   = "ACR_COMPANION_TEST_MCP_RUNS"
+	childSaveEnv   = "ACR_COMPANION_TEST_MCP_SAVE"
+	childArgsEnv   = "ACR_COMPANION_TEST_MCP_ARGS"
+	mcpTestTimeout = 2 * time.Minute // only a guard: CI runs -race
+)
+
+func TestMain(m *testing.M) {
+	if os.Getenv(childEnv) == "1" {
+		places := mcpPlaces{appDir: os.Getenv(childAppEnv), defaultRuns: os.Getenv(childRunsEnv), saveFile: os.Getenv(childSaveEnv)}
+		os.Exit(serveMCP(os.Stdin, os.Stdout, strings.Fields(os.Getenv(childArgsEnv)), places, testSite(), mcpHidden()))
+	}
+	os.Exit(m.Run())
+}
+
+// layered serves each name from the first of its file systems that has it.
+type layered []fs.FS
+
+func (l layered) Open(name string) (fs.File, error) {
+	for i, f := range l {
+		file, err := f.Open(name)
+		if err == nil || i == len(l)-1 || !errors.Is(err, fs.ErrNotExist) {
+			return file, err
+		}
+	}
+	return nil, fs.ErrNotExist
+}
+
+// testSite is the embedded site with internal/analysis's stand-in tools.js over it, until the submodule has the
+// site's own.
+func testSite() fs.FS { return layered{os.DirFS("internal/analysis/testdata/site"), siteFiles()} }
+
+// madeRunFile is a made-up run file of n records, made by the embedded site's own encodeRun.
+func madeRunFile(t *testing.T, n int) []byte {
+	t.Helper()
+	e, err := jsengine.New(testSite())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err := e.Load("made", "test/maderun.js"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), mcpTestTimeout)
+	defer cancel()
+	r, err := e.Call(ctx, "made", "runBase64", n, "lancia_stratos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s string
+	json.Unmarshal(r, &s)
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// mcpChild is the test binary started again as the --mcp process.
+type mcpChild struct {
+	t      *testing.T
+	cmd    *exec.Cmd
+	in     io.WriteCloser
+	out    *bufio.Reader
+	stdout bytes.Buffer // every line it wrote
+	stderr bytes.Buffer
+	id     int
+}
+
+func startMCPChild(t *testing.T, places mcpPlaces, args string) *mcpChild {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &mcpChild{t: t}
+	c.cmd = exec.Command(exe, "-test.run=^$")
+	c.cmd.Env = append(os.Environ(), childEnv+"=1", childAppEnv+"="+places.appDir, childRunsEnv+"="+places.defaultRuns,
+		childSaveEnv+"="+places.saveFile, childArgsEnv+"="+args)
+	c.cmd.Stderr = &c.stderr
+	if c.in, err = c.cmd.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	out, err := c.cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.out = bufio.NewReaderSize(out, 1<<20)
+	if err := c.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if c.cmd.ProcessState == nil {
+			c.cmd.Process.Kill()
+			c.cmd.Wait()
+		}
+	})
+	return c
+}
+
+// request sends a request and gives its result.
+func (c *mcpChild) request(method, params string) json.RawMessage {
+	c.t.Helper()
+	c.id++
+	id := c.id
+	if _, err := fmt.Fprintf(c.in, `{"jsonrpc":"2.0","id":%d,"method":%q,"params":%s}`+"\n", id, method, params); err != nil {
+		c.t.Fatal(err)
+	}
+	type response struct {
+		ID     *int            `json:"id"`
+		Result json.RawMessage `json:"result"`
+		Error  json.RawMessage `json:"error"`
+	}
+	got := make(chan response, 1)
+	failed := make(chan error, 1)
+	go func() {
+		for {
+			line, err := c.out.ReadString('\n')
+			c.stdout.WriteString(line)
+			if err != nil {
+				failed <- err
+				return
+			}
+			var r response
+			if json.Unmarshal([]byte(line), &r) == nil && r.ID != nil && *r.ID == id {
+				got <- r
+				return
+			}
+		}
+	}()
+	select {
+	case r := <-got:
+		if r.Error != nil {
+			c.t.Fatalf("%s: %s", method, r.Error)
+		}
+		return r.Result
+	case err := <-failed:
+		c.t.Fatalf("%s: %v (standard error: %s)", method, err, c.stderr.String())
+	case <-time.After(mcpTestTimeout):
+		c.t.Fatalf("%s: no answer", method)
+	}
+	return nil
+}
+
+// call calls a tool and gives its text and whether it is an error.
+func (c *mcpChild) call(tool, args string) (string, bool) {
+	c.t.Helper()
+	var res struct {
+		Content []struct{ Text string } `json:"content"`
+		IsError bool                    `json:"isError"`
+	}
+	r := c.request("tools/call", fmt.Sprintf(`{"name":%q,"arguments":%s}`, tool, args))
+	if err := json.Unmarshal(r, &res); err != nil || len(res.Content) != 1 {
+		c.t.Fatalf("%s: %s", tool, r)
+	}
+	return res.Content[0].Text, res.IsError
+}
+
+func writeSettings(t *testing.T, dir string, s settings.Settings) {
+	t.Helper()
+	if err := settings.Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The process test: the test binary starts itself again and runs serveMCP, the function main runs for --mcp, with
+// folders of the test.
+func TestMCPProcess(t *testing.T) {
+	if exe, err := os.Executable(); err == nil {
+		if f, err := pe.Open(exe); err == nil {
+			if h, ok := f.OptionalHeader.(*pe.OptionalHeader64); ok {
+				t.Logf("the process's subsystem: %d (2: windows GUI, 3: console)", h.Subsystem)
+			}
+			f.Close()
+		}
+	}
+	base := t.TempDir()
+	places := mcpPlaces{
+		appDir:      filepath.Join(base, "App"),
+		defaultRuns: filepath.Join(base, "Default Runs"),
+		saveFile:    filepath.Join(base, "SaveGames", "CarSetupsDataSaveSlot.sav"),
+	}
+	chosen := filepath.Join(base, "Chosen Runs")
+	for _, d := range []string{places.defaultRuns, chosen} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := madeRunFile(t, 40)
+	if err := os.WriteFile(filepath.Join(chosen, "Stratos chosen.acrdrive"), run, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(places.defaultRuns, "Stratos default.acrdrive"), run, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(chosen, "damaged.acrdrive"), run[:100], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	set := settings.Defaults()
+	set.MCP, set.RunsDir = true, chosen
+	writeSettings(t, places.appDir, set)
+
+	c := startMCPChild(t, places, "--mcp --nope")
+	began := time.Now()
+	c.request("initialize", `{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}`)
+	t.Logf("initialize answered %s after the start", time.Since(began))
+	fmt.Fprintln(c.in, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	if list := c.request("tools/list", `{}`); !strings.Contains(string(list), `"name":"run_info"`) {
+		t.Errorf("tools/list: %s", list)
+	}
+
+	// a question that reads a run of the folder the settings name
+	if text, isError := c.call("list_runs", `{}`); isError || !strings.Contains(text, `"Stratos chosen.acrdrive"`) || strings.Contains(text, "default") {
+		t.Errorf("list_runs: %v %s", isError, text)
+	}
+	if text, isError := c.call("run_info", `{"run":"Stratos chosen.acrdrive"}`); isError || !strings.Contains(text, `"records":40`) {
+		t.Errorf("run_info: %v %s", isError, text)
+	}
+	// refused, damaged
+	if text, isError := c.call("run_info", `{"run":"missing.acrdrive"}`); !isError || !strings.Contains(text, `"unknown-run"`) {
+		t.Errorf("a missing run: %v %s", isError, text)
+	}
+	if text, isError := c.call("run_info", `{"run":"damaged.acrdrive"}`); !isError || !strings.Contains(text, `"not-a-run"`) {
+		t.Errorf("a damaged run: %v %s", isError, text)
+	}
+	// the save file is missing
+	if text, isError := c.call("save_info", `{}`); isError || !strings.Contains(text, `"bytes":null`) {
+		t.Errorf("no save file: %v %s", isError, text)
+	}
+
+	// the checkbox off while it runs, then on again
+	set.MCP = false
+	writeSettings(t, places.appDir, set)
+	if text, isError := c.call("list_runs", `{}`); !isError || !strings.Contains(text, `Turn on "Enable MCP (experimental)"`) {
+		t.Errorf("off: %v %s", isError, text)
+	}
+	// the default folder when the settings name none
+	set.MCP, set.RunsDir = true, ""
+	writeSettings(t, places.appDir, set)
+	if text, isError := c.call("list_runs", `{}`); isError || !strings.Contains(text, `"Stratos default.acrdrive"`) {
+		t.Errorf("the default folder: %v %s", isError, text)
+	}
+	// a folder that is missing
+	set.RunsDir = filepath.Join(base, "gone")
+	writeSettings(t, places.appDir, set)
+	if text, isError := c.call("list_runs", `{}`); isError || text != `{"runs":[]}` {
+		t.Errorf("a missing folder: %v %s", isError, text)
+	}
+	// an error from JavaScript
+	if text, isError := c.call("throws", `{}`); !isError || text != "The calculation failed. The details are in mcp.log." {
+		t.Errorf("throws: %v %s", isError, text)
+	}
+	c.call("fail", `{}`)
+
+	// it ends when its input closes
+	c.in.Close()
+	ended := make(chan error, 1)
+	go func() {
+		rest, _ := io.ReadAll(c.out)
+		c.stdout.Write(rest)
+		ended <- c.cmd.Wait()
+	}()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Errorf("the process ended with %v", err)
+		}
+	case <-time.After(mcpTestTimeout):
+		t.Fatal("the process did not end after its input closed")
+	}
+
+	// nothing but MCP messages on standard output, nothing on standard error
+	for _, line := range strings.Split(strings.TrimSuffix(c.stdout.String(), "\n"), "\n") {
+		var m struct {
+			JSONRPC string `json:"jsonrpc"`
+		}
+		if json.Unmarshal([]byte(line), &m) != nil || m.JSONRPC != "2.0" {
+			t.Errorf("standard output holds %q", line)
+		}
+	}
+	if c.stderr.Len() > 0 {
+		t.Errorf("standard error: %s", c.stderr.String())
+	}
+
+	// the log: beside the settings, with the ignored argument, and no folder or user name
+	log, err := os.ReadFile(filepath.Join(places.appDir, "mcp.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"mcp started", "1 other argument was ignored", "the stand-in broke its rule", "fail failed", "mcp ended: the input closed"} {
+		if !strings.Contains(string(log), want) {
+			t.Errorf("mcp.log has no %q:\n%s", want, log)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(places.appDir, "companion.log")); err == nil {
+		t.Error("--mcp wrote the app's own log")
+	}
+	all := strings.ToLower(c.stdout.String() + string(log))
+	// the temporary folder's own name (TestMCPProcess<number>), the folders made in it, the user's name and profile folder
+	for _, private := range []string{filepath.Base(filepath.Dir(base)), "Default Runs", "Chosen Runs", "SaveGames", base,
+		os.Getenv("USERNAME"), filepath.Base(os.Getenv("USERPROFILE"))} {
+		if len(private) > 2 && strings.Contains(all, strings.ToLower(private)) {
+			t.Errorf("%q is in the output or the log:\n%s\n%s", private, c.stdout.String(), log)
+		}
+	}
+}
+
+func TestWantsMCP(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, false},
+		{[]string{"--mcp"}, true},
+		{[]string{"-mcp"}, true},
+		{[]string{"--dev", "--mcp", "--nope"}, true},
+		{[]string{"--help", "-mcp"}, true},
+		{[]string{"--mcp=true"}, false},
+		{[]string{"mcp"}, false},
+		{[]string{"--MCP"}, false},
+		{[]string{"--dev"}, false},
+	} {
+		if got := wantsMCP(c.args); got != c.want {
+			t.Errorf("wantsMCP(%q) = %v", c.args, got)
+		}
+	}
+}
+
+func TestIgnoredArgsText(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--mcp"}, ""},
+		{[]string{"--mcp", "-mcp"}, ""},
+		{[]string{"--mcp", "--nope"}, "1 other argument was ignored"},
+		{[]string{"--dev", "--mcp", `C:\Users\Somebody`}, "2 other arguments were ignored"},
+	} {
+		if got := ignoredArgsText(c.args); got != c.want {
+			t.Errorf("ignoredArgsText(%q) = %q, want %q", c.args, got, c.want)
+		}
+	}
+}
+
+func TestWithUserNames(t *testing.T) {
+	hide := map[string]string{`C:\Users\Some Body`: "%USERPROFILE%"}
+	got := withUserNames(hide, "somebody", `C:\Users\Some Body`)
+	want := map[string]string{`C:\Users\Some Body`: "%USERPROFILE%", "somebody": "%USERNAME%", "Some Body": "%USERNAME%"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := withUserNames(map[string]string{}, "", ""); len(got) != 0 {
+		t.Errorf("empty names: %q", got)
+	}
+	if len(hide) != 1 {
+		t.Errorf("the given map changed: %q", hide)
+	}
+	// the real one hides the profile folder, the user name and the profile folder's name
+	t.Setenv("USERNAME", "Somebody")
+	t.Setenv("USERPROFILE", `C:\Users\somebody.else`)
+	real := mcpHidden()
+	for k, v := range map[string]string{`C:\Users\somebody.else`: "%USERPROFILE%", "Somebody": "%USERNAME%", "somebody.else": "%USERNAME%"} {
+		if real[k] != v {
+			t.Errorf("mcpHidden()[%q] = %q, want %q", k, real[k], v)
+		}
+	}
+}

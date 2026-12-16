@@ -75,7 +75,7 @@ export function answer(tool, argsJson, host = globalThis.host) {
   try {
     return JSON.stringify(run(tool, JSON.parse(argsJson), host));
   } catch (e) {
-    host.log?.(`${tool} failed: ${e?.stack ?? e}`);
+    host.log?.(`${tool} failed: ${e?.message ?? e}\n${e?.stack ?? ""}`);
     return JSON.stringify(refuse('internal', 'The calculation failed inside the analysis.'));
   }
 }

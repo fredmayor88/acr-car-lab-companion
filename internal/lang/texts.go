@@ -32,7 +32,8 @@ var English = Texts{
 		"\n" +
 		"Options:\n" +
 		"  --dev     Also answer pages served from localhost.\n" +
-		"  --help    Show this message.",
+		"  --help    Show this message.\n" +
+		"  --mcp     Answer an AI program's questions about your saved runs (MCP).",
 
 	UnrecognizedOne:        "Unrecognized option: %s. Run acr-setup-studio-companion.exe --help to see the supported options.",
 	UnrecognizedMore:       "Unrecognized options: %s. Run acr-setup-studio-companion.exe --help to see the supported options.",
@@ -99,7 +100,8 @@ var spanish = Texts{
 		"\n" +
 		"Opciones:\n" +
 		"  --dev     Responde también a páginas servidas desde localhost.\n" +
-		"  --help    Muestra este mensaje.",
+		"  --help    Muestra este mensaje.\n" +
+		"  --mcp     Responde a las preguntas de un programa de IA sobre tus pasadas guardadas (MCP).",
 
 	UnrecognizedOne:        "Opción no reconocida: %s. Ejecuta acr-setup-studio-companion.exe --help para ver las opciones disponibles.",
 	UnrecognizedMore:       "Opciones no reconocidas: %s. Ejecuta acr-setup-studio-companion.exe --help para ver las opciones disponibles.",
@@ -166,7 +168,8 @@ var japanese = Texts{
 		"\n" +
 		"オプション：\n" +
 		"  --dev     localhostから配信されるページにも応答します。\n" +
-		"  --help    このメッセージを表示します。",
+		"  --help    このメッセージを表示します。\n" +
+		"  --mcp     保存した走行についてのAIプログラムの質問に答えます（MCP）。",
 
 	UnrecognizedOne:        "不明なオプションです：%s。使用できるオプションは acr-setup-studio-companion.exe --help で確認できます。",
 	UnrecognizedMore:       "不明なオプションです：%s。使用できるオプションは acr-setup-studio-companion.exe --help で確認できます。",
@@ -234,7 +237,8 @@ var french = Texts{
 		"\n" +
 		"Options :\n" +
 		"  --dev     Répond aussi aux pages servies depuis localhost.\n" +
-		"  --help    Affiche ce message.",
+		"  --help    Affiche ce message.\n" +
+		"  --mcp     Répond aux questions d'un programme d'IA sur vos passages enregistrés (MCP).",
 
 	UnrecognizedOne:        "Option non reconnue : %s. Lancez acr-setup-studio-companion.exe --help pour voir les options possibles.",
 	UnrecognizedMore:       "Options non reconnues : %s. Lancez acr-setup-studio-companion.exe --help pour voir les options possibles.",
@@ -301,7 +305,8 @@ var german = Texts{
 		"\n" +
 		"Optionen:\n" +
 		"  --dev     Antwortet auch Seiten, die von localhost kommen.\n" +
-		"  --help    Zeigt diese Meldung an.",
+		"  --help    Zeigt diese Meldung an.\n" +
+		"  --mcp     Beantwortet die Fragen eines KI-Programms zu deinen gespeicherten Fahrten (MCP).",
 
 	UnrecognizedOne:        "Unbekannte Option: %s. Starte acr-setup-studio-companion.exe --help, um die möglichen Optionen zu sehen.",
 	UnrecognizedMore:       "Unbekannte Optionen: %s. Starte acr-setup-studio-companion.exe --help, um die möglichen Optionen zu sehen.",
@@ -368,7 +373,8 @@ var italian = Texts{
 		"\n" +
 		"Opzioni:\n" +
 		"  --dev     Risponde anche alle pagine servite da localhost.\n" +
-		"  --help    Mostra questo messaggio.",
+		"  --help    Mostra questo messaggio.\n" +
+		"  --mcp     Risponde alle domande di un programma di IA sui tuoi passaggi salvati (MCP).",
 
 	UnrecognizedOne:        "Opzione non riconosciuta: %s. Esegui acr-setup-studio-companion.exe --help per vedere le opzioni disponibili.",
 	UnrecognizedMore:       "Opzioni non riconosciute: %s. Esegui acr-setup-studio-companion.exe --help per vedere le opzioni disponibili.",
@@ -435,7 +441,8 @@ var chinese = Texts{
 		"\n" +
 		"选项：\n" +
 		"  --dev     同时响应来自 localhost 的页面。\n" +
-		"  --help    显示此消息。",
+		"  --help    显示此消息。\n" +
+		"  --mcp     回答 AI 程序关于你已保存行驶的问题（MCP）。",
 
 	UnrecognizedOne:        "无法识别的选项：%s。运行 acr-setup-studio-companion.exe --help 可查看支持的选项。",
 	UnrecognizedMore:       "无法识别的选项：%s。运行 acr-setup-studio-companion.exe --help 可查看支持的选项。",

@@ -67,7 +67,8 @@ func TestHelpText(t *testing.T) {
 		"\n" +
 		"Options:\n" +
 		"  --dev     Also answer pages served from localhost.\n" +
-		"  --help    Show this message."
+		"  --help    Show this message.\n" +
+		"  --mcp     Answer an AI program's questions about your saved runs (MCP)."
 	if got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
@@ -319,7 +320,7 @@ func TestTextsWithValuesInEveryLanguage(t *testing.T) {
 			{openRunsFailure(x, reason), []string{"the disk is full"}},
 			{unrecognized(x, []string{"--nope"}), []string{"--nope", "--help"}},
 			{unrecognized(x, []string{"--nope", "--other"}), []string{"--nope --other", "--help"}},
-			{helpText(x, "0.2.0"), []string{title + " 0.2.0\n\n", "--dev", "--help"}},
+			{helpText(x, "0.2.0"), []string{title + " 0.2.0\n\n", "--dev", "--help", "--mcp", "MCP"}},
 			{fmt.Sprintf(x.AlreadyRunning, title), []string{title, "^"}},
 			{fmt.Sprintf(x.PortsInUse, title, 1, 2, 3), []string{title, "1", "2", "3"}},
 			{fmt.Sprintf(x.NotCopied, "full", `C:\X.log`), []string{"full", `C:\X.log`}},

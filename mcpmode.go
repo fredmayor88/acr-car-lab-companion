@@ -1,0 +1,131 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/analysis"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/applog"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/bridge"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/game"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/mcp"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/settings"
+)
+
+// isMCPArg tells the arguments that start the MCP server.
+func isMCPArg(a string) bool { return a == "--mcp" || a == "-mcp" }
+
+// wantsMCP tells whether the program was started as the MCP server of an AI program: --mcp or -mcp among args.
+func wantsMCP(args []string) bool {
+	for _, a := range args {
+		if isMCPArg(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// ignoredArgsText is the log line for the arguments --mcp ignores (all but --mcp itself), "" for none. It counts them
+// only: an argument can hold a path.
+func ignoredArgsText(args []string) string {
+	n := 0
+	for _, a := range args {
+		if !isMCPArg(a) {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return "1 other argument was ignored"
+	}
+	return fmt.Sprintf("%d other arguments were ignored", n)
+}
+
+// mcpPlaces are the folders and the file the MCP server reads: main gives the real ones, the process test its own.
+type mcpPlaces struct {
+	appDir      string // the settings file, and mcp.log beside the app's log
+	defaultRuns string // the runs folder when the settings name none ("": none)
+	saveFile    string // the game's setups save file ("": none)
+}
+
+// realMCPPlaces are the app's own folder, the default runs folder and the game's save file. One that cannot be found
+// is "": the server still answers, without it.
+func realMCPPlaces() mcpPlaces {
+	var p mcpPlaces
+	p.appDir, _ = game.AppDir()
+	p.defaultRuns, _ = game.DefaultRunsDir()
+	if dir, err := game.SaveDir(); err == nil {
+		p.saveFile = filepath.Join(dir, bridge.SaveName)
+	}
+	return p
+}
+
+// mcpHidden is the app log's hide map plus the Windows user name and the profile folder's name: an error text
+// without any path can still hold them.
+func mcpHidden() map[string]string {
+	return withUserNames(hidden(), os.Getenv("USERNAME"), os.Getenv("USERPROFILE"))
+}
+
+// withUserNames gives a copy of hide that also hides user and the last part of profile as %USERNAME%.
+func withUserNames(hide map[string]string, user, profile string) map[string]string {
+	out := maps.Clone(hide)
+	if user != "" {
+		out[user] = "%USERNAME%"
+	}
+	if profile != "" {
+		if name := filepath.Base(profile); name != "." && name != `\` && name != "/" {
+			out[name] = "%USERNAME%"
+		}
+	}
+	return out
+}
+
+// serveMCP is the program started with --mcp: the MCP server of an AI program on in and out, until in closes. It
+// runs beside the tray app and without it, opens no window, makes no sound, listens on no port, and writes nothing
+// but MCP messages to out. The settings are read at every call, so the tray's checkbox and runs folder count at
+// once. It gives the exit code.
+func serveMCP(in io.Reader, out io.Writer, args []string, p mcpPlaces, files fs.FS, hide map[string]string) int {
+	lg := applog.OpenNamed(p.appDir, "mcp", time.Now, hide)
+	defer lg.Close()
+	if text := ignoredArgsText(args); text != "" {
+		lg.Printf("mcp: %s", text)
+	}
+	load := func() settings.Settings {
+		s, _ := settings.Load(p.appDir) // what is wrong with the file: the tray app logs it
+		return s
+	}
+	a, err := analysis.New(files, analysis.Host{
+		RunsDir: func() string {
+			if s := load(); s.RunsDir != "" {
+				return s.RunsDir
+			}
+			return p.defaultRuns
+		},
+		SaveFile: p.saveFile,
+	}, lg.Printf)
+	if err != nil {
+		lg.Printf("mcp could not start: %s", mcp.LogText(err))
+		return 1
+	}
+	defer a.Close()
+	err = mcp.Serve(context.Background(), in, out, mcp.Options{
+		Version:  version,
+		Enabled:  func() bool { return load().MCP },
+		Analysis: a,
+		Logf:     lg.Printf,
+	})
+	if err != nil {
+		return 1 // Serve logged why
+	}
+	return 0
+}

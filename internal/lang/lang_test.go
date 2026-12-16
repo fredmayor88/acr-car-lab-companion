@@ -59,7 +59,7 @@ func TestEveryTextTakesTheSameValues(t *testing.T) {
 // What a translation must hold as the English has it: the limits, the program's options and file,
 // the lines of the help, the dots of a line that opens something.
 func TestEveryTextHoldsTheEnglishsFixedParts(t *testing.T) {
-	fixed := regexp.MustCompile(`15|60|--dev|--help|localhost|acr-setup-studio-companion\.exe|Windows|ACR Setup Studio|\^`)
+	fixed := regexp.MustCompile(`15|60|--dev|--help|--mcp|MCP|localhost|acr-setup-studio-companion\.exe|Windows|ACR Setup Studio|\^`)
 	each(t, func(code, field, en, text string) {
 		for _, part := range fixed.FindAllString(en, -1) {
 			if !strings.Contains(text, part) {
