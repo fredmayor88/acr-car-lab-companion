@@ -8,7 +8,7 @@ import (
 )
 
 // Bytes is a []byte that the JavaScript code receives as a Uint8Array over its own ArrayBuffer, as an argument of
-// Call or as the result of a host function.
+// Call or as the result of a host function. A plain []byte is taken the same way.
 //
 // Bytes cross as base64 text in pieces: Go encodes a piece, the engine's own Uint8Array.prototype.setFromBase64 (C
 // code) writes it into the array. 45 MB take about 0.15 s that way. Text of one character per byte, read with
@@ -27,11 +27,13 @@ type slot struct {
 	bytes Bytes  // for 'b'
 }
 
-// newSlot makes v into a slot: Bytes as bytes, a string as text, json.RawMessage as it is, nil as null, anything else
+// newSlot makes v into a slot: Bytes and []byte as bytes, a string as text, json.RawMessage as it is, nil as null, anything else
 // as encoding/json makes it.
 func newSlot(v any) (slot, error) {
 	switch x := v.(type) {
 	case Bytes:
+		return slot{head: "b" + strconv.Itoa(len(x)), bytes: x}, nil
+	case []byte:
 		return slot{head: "b" + strconv.Itoa(len(x)), bytes: x}, nil
 	case string:
 		return slot{head: "t" + x}, nil

@@ -43,13 +43,18 @@ export function bytesPair(a, x, b) {
   return [a.length, x, b.length, a[0], b[b.length - 1]];
 }
 
+// tells the test it has started, when the test gave a host function for that
+const started = () => { if (typeof host.started === 'function') host.started(); };
+
 // runs until it is interrupted
 export function spin() {
+  started();
   let n = 0;
   for (;;) n++;
 }
 
 export function busy(ms) {
+  started();
   const end = Date.now() + ms;
   let n = 0;
   while (Date.now() < end) n++;
@@ -68,6 +73,7 @@ export async function laterFail() {
 }
 
 export async function spinLater() {
+  started();
   await null;
   let n = 0;
   for (;;) n++;
@@ -77,6 +83,7 @@ export async function spinLater() {
 // cancelled must not run on in the next call
 let ticks = 0;
 export function chains() {
+  started();
   const loop = async () => {
     for (;;) {
       ticks++;
@@ -90,6 +97,16 @@ export function chains() {
 }
 
 export const tickCount = () => ticks;
+
+// returns at once, and leaves behind promise chains that feed themselves
+export function leaveChains() {
+  const loop = async () => {
+    for (;;) await null;
+  };
+  loop();
+  loop();
+  return 'left';
+}
 
 // state a module keeps between calls
 let bumps = 0;

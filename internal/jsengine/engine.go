@@ -44,8 +44,12 @@ func (e *Error) Error() string {
 }
 
 // HostFunc is a Go function the modules call as host.<name>(...): its arguments are JSON values; its result is
-// Bytes (a Uint8Array), a string (text), json.RawMessage, nil (null) or anything encoding/json takes; an error is
+// Bytes or []byte (a Uint8Array), a string (text), json.RawMessage, nil (null) or anything encoding/json takes; an error is
 // thrown in JavaScript (an *Error with its name and code), and so is a panic.
+//
+// It runs on the goroutine that owns the VM, while the JavaScript that called it waits. It must return promptly and
+// must not call the Engine (Call, Load, Host or Close): those would wait for the call it is part of, and Close too
+// waits for it to return.
 type HostFunc func(args []json.RawMessage) (any, error)
 
 // Engine is a JavaScript engine with the modules of one fs.FS. Its methods may be called from any goroutine.
@@ -177,16 +181,17 @@ func (e *Engine) restart() error {
 	if err != nil {
 		return err
 	}
-	for _, m := range e.loaded {
-		if err := importModule(vm, m.name, m.module); err != nil {
-			closeVM(vm)
-			return err
-		}
-	}
+	// the host functions first: a module may call them at its top level
 	for name := range e.hosts {
 		if _, err := vm.Call("__jsengine.defineHost", name); err != nil {
 			closeVM(vm)
 			return fmt.Errorf("jsengine: %w", jsError(err))
+		}
+	}
+	for _, m := range e.loaded {
+		if err := importModule(vm, m.name, m.module); err != nil {
+			closeVM(vm)
+			return err
 		}
 	}
 	e.mu.Lock()
@@ -240,10 +245,16 @@ func (e *Engine) serve(r *request) (goOn bool) {
 	switch {
 	case closing && err != nil:
 		err = ErrClosed
-	case cancelled:
-		err = r.ctx.Err()
+	case cancelled || errors.As(err, new(*stuckError)):
+		var stuck *stuckError
+		if errors.As(err, &stuck) {
+			err = stuck.err
+		}
+		if cancelled {
+			err = r.ctx.Err()
+		}
 		if rerr := e.restart(); rerr != nil {
-			rerr = fmt.Errorf("jsengine: the engine could not start again after a cancelled call, and is closed: %w", rerr)
+			rerr = fmt.Errorf("jsengine: the engine could not start again after a cancelled or stuck call, and is closed: %w", rerr)
 			e.fail(rerr)
 			finished = true
 			r.res <- result{err: err}
@@ -369,7 +380,7 @@ func importModule(vm *quickjs.VM, name, module string) error {
 		}
 		n, err := vm.ExecutePendingJobs()
 		if err != nil {
-			return jsError(err)
+			return drainError(err)
 		}
 		if n == 0 {
 			return fmt.Errorf("jsengine: %s did not finish loading: its top-level await never ended", module)
@@ -378,8 +389,8 @@ func importModule(vm *quickjs.VM, name, module string) error {
 }
 
 // Call calls the exported function fn of the module loaded as name. args are JSON values (json.RawMessage, or
-// anything encoding/json takes) or Bytes; the result is the function's result as JSON (a promise is waited for). An
-// exception becomes an *Error with the JavaScript error's name, message and code.
+// anything encoding/json takes) or Bytes ([]byte too); the result is the function's result as JSON (a promise is
+// waited for). An exception becomes an *Error with the JavaScript error's name, message and code.
 func (e *Engine) Call(ctx context.Context, name, fn string, args ...any) (json.RawMessage, error) {
 	slots := make([]slot, len(args))
 	for i, a := range args {
@@ -407,7 +418,7 @@ func (e *Engine) Call(ctx context.Context, name, fn string, args ...any) (json.R
 			}
 			n, err := vm.ExecutePendingJobs()
 			if err != nil {
-				return nil, jsError(err)
+				return nil, drainError(err)
 			}
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -455,6 +466,24 @@ func answer(r any) (json.RawMessage, error) {
 		return nil, &je
 	}
 	return nil, fmt.Errorf("jsengine: the bridge gave %.20q", s)
+}
+
+// stuckError is an error after which the VM cannot be used: its promise jobs never end. serve gives the error to the
+// call that met it and starts the engine again, as after a cancelled call.
+type stuckError struct{ err error }
+
+func (e *stuckError) Error() string { return e.err.Error() }
+func (e *stuckError) Unwrap() error { return e.err }
+
+// drainError is the error of ExecutePendingJobs: a JavaScript exception, an interrupt, or (an error that is not
+// JavaScript's) the wrapper's "aborted draining after 1048576 pending jobs" when jobs keep making new ones. Such
+// jobs were left by an earlier call and would stop every later drain, so the VM is stuck.
+func drainError(err error) error {
+	var qe *quickjs.Error
+	if errors.As(err, &qe) {
+		return jsError(err)
+	}
+	return &stuckError{err}
 }
 
 // jsError makes an error of the engine into an *Error.

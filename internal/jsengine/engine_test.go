@@ -78,6 +78,10 @@ func testEngine(t *testing.T) *Engine {
 	return e
 }
 
+// guard is the time limit of a wait that only keeps a broken test from hanging: CI runs this package with -race on
+// a slow machine
+const guard = 2 * time.Minute
+
 func within(t *testing.T, d time.Duration) context.Context {
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	t.Cleanup(cancel)
@@ -86,7 +90,7 @@ func within(t *testing.T, d time.Duration) context.Context {
 
 func call(t *testing.T, e *Engine, fn string, args ...any) json.RawMessage {
 	t.Helper()
-	r, err := e.Call(within(t, 20*time.Second), "v", fn, args...)
+	r, err := e.Call(within(t, guard), "v", fn, args...)
 	if err != nil {
 		t.Fatalf("%s: %v", fn, err)
 	}
@@ -136,7 +140,7 @@ func TestValuesGoInAndComeOut(t *testing.T) {
 
 func TestAnExceptionBecomesAnError(t *testing.T) {
 	e := testEngine(t)
-	ctx := within(t, 20*time.Second)
+	ctx := within(t, guard)
 	check := func(fn string, name, message, code string) {
 		t.Helper()
 		_, err := e.Call(ctx, "v", fn, "E42")
@@ -211,6 +215,9 @@ func TestBytesArriveUnchanged(t *testing.T) {
 	}
 	checkBytesInfo(t, call(t, e, "bytesInfo", mb), mb)
 	checkBytesInfo(t, call(t, e, "bytesInfo", Bytes{}), nil)
+	// a plain []byte is bytes too, not base64 text
+	checkBytesInfo(t, call(t, e, "bytesInfo", []byte(mb)), mb)
+	checkBytesInfo(t, call(t, e, "bytesInfo", []byte(nil)), nil)
 
 	// in many pieces, the last one shorter
 	defer func(p int) { pieceBytes = p }(pieceBytes)
@@ -230,11 +237,12 @@ func TestHostFunctions(t *testing.T) {
 	mb := everyByte(1 << 20)
 	var gotArgs []json.RawMessage
 	hosts := map[string]func([]json.RawMessage) (any, error){
-		"text":  func([]json.RawMessage) (any, error) { return "héllo 日本", nil },
-		"value": func([]json.RawMessage) (any, error) { return map[string]any{"a": []int{1, 2}, "b": nil}, nil },
-		"raw":   func([]json.RawMessage) (any, error) { return json.RawMessage(`{"raw":true}`), nil },
-		"none":  func([]json.RawMessage) (any, error) { return nil, nil },
-		"bytes": func([]json.RawMessage) (any, error) { return mb, nil },
+		"text":       func([]json.RawMessage) (any, error) { return "héllo 日本", nil },
+		"value":      func([]json.RawMessage) (any, error) { return map[string]any{"a": []int{1, 2}, "b": nil}, nil },
+		"raw":        func([]json.RawMessage) (any, error) { return json.RawMessage(`{"raw":true}`), nil },
+		"none":       func([]json.RawMessage) (any, error) { return nil, nil },
+		"bytes":      func([]json.RawMessage) (any, error) { return mb, nil },
+		"plainBytes": func([]json.RawMessage) (any, error) { return []byte(mb), nil },
 		"args": func(a []json.RawMessage) (any, error) {
 			gotArgs = a
 			return len(a), nil
@@ -264,10 +272,13 @@ func TestHostFunctions(t *testing.T) {
 		}
 	}
 	var r struct{ Bytes json.RawMessage }
-	if err := json.Unmarshal(call(t, e, "useHost", "bytes"), &r); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"bytes", "plainBytes"} {
+		r.Bytes = nil
+		if err := json.Unmarshal(call(t, e, "useHost", name), &r); err != nil {
+			t.Fatal(err)
+		}
+		checkBytesInfo(t, r.Bytes, mb)
 	}
-	checkBytesInfo(t, r.Bytes, mb)
 
 	if got := call(t, e, "useHost", "args", 1, "ü", nil, map[string]any{"x": []any{true}}); string(got) != `{"value":4}` {
 		t.Errorf("args: %s", got)
@@ -292,7 +303,7 @@ func TestHostFunctions(t *testing.T) {
 		}
 	}
 	// a host function that panics fails its call, and the engine goes on
-	_, err := e.Call(within(t, 20*time.Second), "v", "useHost", "panics")
+	_, err := e.Call(within(t, guard), "v", "useHost", "panics")
 	if err == nil || !strings.Contains(err.Error(), "host bug") {
 		t.Errorf("panics: %v", err)
 	}
@@ -307,8 +318,56 @@ func TestHostFunctions(t *testing.T) {
 	}
 }
 
+// signals gives the test functions of values.js a host function `started`, which they call as they start
+func signals(t *testing.T, e *Engine) <-chan struct{} {
+	t.Helper()
+	c := make(chan struct{}, 64)
+	err := e.Host("started", func([]json.RawMessage) (any, error) {
+		select {
+		case c <- struct{}{}:
+		default:
+		}
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// started waits until a test function has started
+func waitStarted(t *testing.T, started <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-started:
+	case <-time.After(guard):
+		t.Fatal("the call did not start")
+	}
+}
+
+// cancelRunning calls fn and cancels the call once it runs; it gives how long the call took after the cancel, and
+// the call's error
+func cancelRunning(t *testing.T, e *Engine, started <-chan struct{}, fn string, args ...any) (time.Duration, error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cancelled := make(chan time.Time, 1)
+	go func() {
+		select {
+		case <-started:
+			time.Sleep(20 * time.Millisecond)
+		case <-time.After(guard):
+		}
+		cancelled <- time.Now()
+		cancel()
+	}()
+	_, err := e.Call(ctx, "v", fn, args...)
+	return time.Since(<-cancelled), err
+}
+
 func TestACancelledRunningCallIsInterrupted(t *testing.T) {
 	e := testEngine(t)
+	started := signals(t, e)
 	load(t, e, "text", "js/text.js")
 	if err := e.Host("text", func([]json.RawMessage) (any, error) { return "from Go", nil }); err != nil {
 		t.Fatal(err)
@@ -317,15 +376,12 @@ func TestACancelledRunningCallIsInterrupted(t *testing.T) {
 	if got := call(t, e, "bump"); string(got) != "2" {
 		t.Fatalf("bump: %s", got)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	t0 := time.Now()
-	_, err := e.Call(ctx, "v", "spin")
-	if !errors.Is(err, context.DeadlineExceeded) {
+	d, err := cancelRunning(t, e, started, "spin")
+	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("spin: %v", err)
 	}
-	if d := time.Since(t0); d > 2*time.Second {
-		t.Errorf("the cancelled call took %v", d)
+	if d > 10*time.Second {
+		t.Errorf("the cancelled call returned %v after the cancel", d)
 	}
 	if got := call(t, e, "double", 21); string(got) != "42" {
 		t.Errorf("the next call: %s", got)
@@ -337,14 +393,12 @@ func TestACancelledRunningCallIsInterrupted(t *testing.T) {
 	if got := call(t, e, "useHost", "text"); string(got) != `{"value":"from Go"}` {
 		t.Errorf("a host function after a cancelled call: %s", got)
 	}
-	if got, err := e.Call(within(t, 20*time.Second), "text", "checks"); err != nil || string(got) != "[]" {
+	if got, err := e.Call(within(t, guard), "text", "checks"); err != nil || string(got) != "[]" {
 		t.Errorf("the other module after a cancelled call: %s %v", got, err)
 	}
 
 	// the same for a call that runs in promise jobs: its jobs do not run on in the next call
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel2()
-	if _, err := e.Call(ctx2, "v", "spinLater"); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := cancelRunning(t, e, started, "spinLater"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("spinLater: %v", err)
 	}
 	if got := call(t, e, "later", "x"); string(got) != `{"later":"x"}` {
@@ -352,9 +406,7 @@ func TestACancelledRunningCallIsInterrupted(t *testing.T) {
 	}
 
 	// promise chains that feed themselves
-	ctx3, cancel3 := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel3()
-	if _, err := e.Call(ctx3, "v", "chains"); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := cancelRunning(t, e, started, "chains"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("chains: %v", err)
 	}
 	before := call(t, e, "tickCount")
@@ -366,18 +418,62 @@ func TestACancelledRunningCallIsInterrupted(t *testing.T) {
 	}
 }
 
+func TestAModuleThatCallsTheHostAtItsTopLevelLoadsAgainAfterACancel(t *testing.T) {
+	e := testEngine(t)
+	started := signals(t, e)
+	if err := e.Host("text", func([]json.RawMessage) (any, error) { return "from Go", nil }); err != nil {
+		t.Fatal(err)
+	}
+	load(t, e, "uh", "js/usehost.js")
+	if _, err := cancelRunning(t, e, started, "spin"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("spin: %v", err)
+	}
+	got, err := e.Call(within(t, guard), "uh", "get")
+	if err != nil || string(got) != `"from Go"` {
+		t.Errorf("after the cancelled call: %s %v", got, err)
+	}
+}
+
+func TestJobsLeftBehindByACallDoNotStopTheEngine(t *testing.T) {
+	e := testEngine(t)
+	if got := call(t, e, "leaveChains"); string(got) != `"left"` {
+		t.Fatalf("leaveChains: %s", got)
+	}
+	// the next call that runs promise jobs meets the jobs that never end, and says so
+	_, err := e.Call(within(t, guard), "v", "later", "x")
+	if err == nil || !strings.Contains(err.Error(), "aborted draining") {
+		t.Fatalf("the call that met the jobs: %v", err)
+	}
+	// then the engine works again
+	if got := call(t, e, "later", "y"); string(got) != `{"later":"y"}` {
+		t.Errorf("the next async call: %s", got)
+	}
+	load(t, e, "a", "js/awaits.js")
+
+	// the same when a Load meets them
+	call(t, e, "leaveChains")
+	if err := e.Load("b", "js/awaits.js"); err == nil || !strings.Contains(err.Error(), "aborted draining") {
+		t.Fatalf("the Load that met the jobs: %v", err)
+	}
+	load(t, e, "b", "js/awaits.js")
+	if got := call(t, e, "later", "z"); string(got) != `{"later":"z"}` {
+		t.Errorf("after the Load: %s", got)
+	}
+}
+
 func TestACancelledWaitingCallReturnsAtOnceAndNeverRuns(t *testing.T) {
 	e := testEngine(t)
+	started := signals(t, e)
 	var runs atomic.Int32
 	if err := e.Host("count", func([]json.RawMessage) (any, error) { runs.Add(1); return nil, nil }); err != nil {
 		t.Fatal(err)
 	}
 	busy := make(chan error, 1)
 	go func() {
-		_, err := e.Call(context.Background(), "v", "busy", 800)
+		_, err := e.Call(context.Background(), "v", "busy", 2000)
 		busy <- err
 	}()
-	time.Sleep(100 * time.Millisecond) // busy runs now
+	waitStarted(t, started)
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	t0 := time.Now()
@@ -385,7 +481,8 @@ func TestACancelledWaitingCallReturnsAtOnceAndNeverRuns(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("waiting call: %v", err)
 	}
-	if d := time.Since(t0); d > 400*time.Millisecond {
+	// it did not wait for busy, which runs 2 s
+	if d := time.Since(t0); d > time.Second {
 		t.Errorf("the waiting call returned after %v", d)
 	}
 	if err := <-busy; err != nil {
@@ -449,7 +546,7 @@ func TestAsyncFunctions(t *testing.T) {
 	if got := call(t, e, "later", 5); string(got) != `{"later":5}` {
 		t.Errorf("later: %s", got)
 	}
-	_, err := e.Call(within(t, 20*time.Second), "v", "laterFail")
+	_, err := e.Call(within(t, guard), "v", "laterFail")
 	var je *Error
 	if !errors.As(err, &je) || je.Name != "CodedError" || je.Code != "async" || je.Message != "failed later" {
 		t.Errorf("laterFail: %v", err)
@@ -494,7 +591,7 @@ func TestModulesThatDoNotLoad(t *testing.T) {
 func TestThePolyfill(t *testing.T) {
 	e := start(t, os.DirFS("testdata"))
 	load(t, e, "text", "js/text.js")
-	got, err := e.Call(within(t, 20*time.Second), "text", "checks")
+	got, err := e.Call(within(t, guard), "text", "checks")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,7 +622,7 @@ const nodeRoundTrip = `{"n":50,"step":0.0033333333333333335,"columns":27,"differ
 func TestARunFileRoundTrip(t *testing.T) {
 	e := start(t, overlay{test: os.DirFS("testdata"), site: siteFiles(t)})
 	load(t, e, "rt", "test/roundtrip.js")
-	ctx := within(t, 60*time.Second)
+	ctx := within(t, guard)
 	got, err := e.Call(ctx, "rt", "roundTrip", 50)
 	if err != nil {
 		t.Fatal(err)
@@ -595,12 +692,14 @@ func TestAPanicInTheEngineClosesIt(t *testing.T) {
 
 func TestCloseEndsARunningCall(t *testing.T) {
 	e := testEngine(t)
+	started := signals(t, e)
 	done := make(chan error, 3)
 	go func() {
 		_, err := e.Call(context.Background(), "v", "spin")
 		done <- err
 	}()
-	time.Sleep(100 * time.Millisecond)
+	waitStarted(t, started)
+	// a call that waits behind spin; should it come only after Close, it gets ErrClosed all the same
 	go func() {
 		_, err := e.Call(context.Background(), "v", "echo", 1)
 		done <- err
@@ -610,7 +709,7 @@ func TestCloseEndsARunningCall(t *testing.T) {
 	if err := e.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(t0); d > 2*time.Second {
+	if d := time.Since(t0); d > 30*time.Second {
 		t.Errorf("Close took %v", d)
 	}
 	for range 2 {
@@ -619,7 +718,7 @@ func TestCloseEndsARunningCall(t *testing.T) {
 			if !errors.Is(err, ErrClosed) {
 				t.Errorf("a call when closing: %v", err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(guard):
 			t.Fatal("a call did not end")
 		}
 	}

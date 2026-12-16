@@ -74,7 +74,7 @@ func TestTheEngineRunsTheEmbeddedSite(t *testing.T) {
 	if err := e.Load("runfile", "js/setups/runfile.js"); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // only a guard: CI runs -race
 	defer cancel()
 	got, err := e.Call(ctx, "runfile", "appVersionText", " 0.7.0 ")
 	if err != nil || string(got) != `"0.7.0"` {
