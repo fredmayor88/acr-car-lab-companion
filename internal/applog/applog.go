@@ -17,16 +17,15 @@ import (
 )
 
 const (
-	fileName = "companion.log"
-	oldName  = "companion-old.log"
-	maxSize  = 1 << 20 // a write that finds the file larger than this starts a new one
-	hardMax  = 2 << 20 // if that rename fails, a file larger than this is emptied
+	maxSize = 1 << 20 // a write that finds the file larger than this starts a new one
+	hardMax = 2 << 20 // if that rename fails, a file larger than this is emptied
 )
 
-// Log appends lines to <dir>\companion.log. Safe for concurrent use.
+// Log appends lines to <dir>\<name>.log. Safe for concurrent use.
 type Log struct {
 	mu      sync.Mutex
 	path    string
+	oldPath string // where a full file goes: <dir>\<name>-old.log
 	now     func() time.Time
 	hide    *regexp.Regexp // any key, longest first, any letter case
 	keys    []string
@@ -35,11 +34,16 @@ type Log struct {
 	closed  bool
 }
 
-// Open the log in dir (created if missing). now: the clock. hide: text to hide, mapped to
-// its replacement, matched in any letter case. Open never fails: if the file cannot be
-// opened, Printf does nothing and Recent says why.
+// Open the app's log, companion.log, in dir (created if missing). now: the clock. hide: text
+// to hide, mapped to its replacement, matched in any letter case. Open never fails: if the
+// file cannot be opened, Printf does nothing and Recent says why.
 func Open(dir string, now func() time.Time, hide map[string]string) *Log {
-	l := &Log{path: filepath.Join(dir, fileName), now: now, with: maps.Clone(hide)}
+	return OpenNamed(dir, "companion", now, hide)
+}
+
+// OpenNamed opens the log <name>.log in dir, as Open does; a full one becomes <name>-old.log.
+func OpenNamed(dir, name string, now func() time.Time, hide map[string]string) *Log {
+	l := &Log{path: filepath.Join(dir, name+".log"), oldPath: filepath.Join(dir, name+"-old.log"), now: now, with: maps.Clone(hide)}
 	for k := range hide {
 		if k != "" {
 			l.keys = append(l.keys, k)
@@ -89,7 +93,7 @@ func (l *Log) Printf(format string, args ...any) {
 	if info, err := os.Stat(l.path); err == nil && info.Size() > maxSize {
 		// If the rename fails (the old file is held open, for example), keep appending and try
 		// again on the next write; start over only past hardMax, so the size cap still holds.
-		if os.Rename(l.path, filepath.Join(filepath.Dir(l.path), oldName)) != nil && info.Size() > hardMax {
+		if os.Rename(l.path, l.oldPath) != nil && info.Size() > hardMax {
 			flags |= os.O_TRUNC
 		}
 	}

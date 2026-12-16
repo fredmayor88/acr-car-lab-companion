@@ -1,0 +1,666 @@
+package mcp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// stand is a stand-in for the analysis.
+type stand struct {
+	tools  []Tool
+	err    error
+	answer func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error)
+	calls  atomic.Int32
+}
+
+func (s *stand) Tools() ([]Tool, error) { return s.tools, s.err }
+
+func (s *stand) Answer(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+	s.calls.Add(1)
+	return s.answer(ctx, tool, args)
+}
+
+var testTools = []Tool{
+	{Name: "list_runs", Description: "The saved runs.", Input: json.RawMessage(`{"type":"object","properties":{}}`)},
+	{Name: "measure", Description: "Values of a run.", Input: json.RawMessage(`{"type":"object","properties":{"run":{"type":"string"}},"required":["run"]}`)},
+}
+
+func echo(_ context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+	return json.RawMessage(fmt.Sprintf(`{"tool":%q,"args":%s}`, tool, args)), nil
+}
+
+// logs collects the server's log lines.
+type logs struct {
+	mu      sync.Mutex
+	lines   []string
+	changed chan struct{}
+}
+
+func newLogs() *logs { return &logs{changed: make(chan struct{})} }
+
+func (l *logs) Logf(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, fmt.Sprintf(format, args...))
+	close(l.changed)
+	l.changed = make(chan struct{})
+}
+
+func (l *logs) all() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Join(l.lines, "\n")
+}
+
+// waitFor waits for a line that holds all of the parts, and gives it.
+func (l *logs) waitFor(t *testing.T, parts ...string) string {
+	t.Helper()
+	timeout := time.After(5 * time.Second)
+	for {
+		l.mu.Lock()
+		changed := l.changed
+		for _, line := range l.lines {
+			if holdsAll(line, parts) {
+				l.mu.Unlock()
+				return line
+			}
+		}
+		l.mu.Unlock()
+		select {
+		case <-changed:
+		case <-timeout:
+			t.Fatalf("no log line with %q in:\n%s", parts, l.all())
+		}
+	}
+}
+
+func holdsAll(s string, parts []string) bool {
+	for _, p := range parts {
+		if !strings.Contains(s, p) {
+			return false
+		}
+	}
+	return true
+}
+
+// testLog writes lines to the test's log only while the test runs: the client's goroutines can outlive it.
+type testLog struct {
+	mu     sync.Mutex
+	t      *testing.T
+	prefix string
+	buf    []byte
+}
+
+func newTestLog(t *testing.T, prefix string) *testLog {
+	l := &testLog{t: t, prefix: prefix}
+	t.Cleanup(func() { l.mu.Lock(); l.t = nil; l.mu.Unlock() })
+	return l
+}
+
+func (l *testLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.buf = append(l.buf, p...)
+	for {
+		i := strings.IndexByte(string(l.buf), '\n')
+		if i < 0 {
+			break
+		}
+		if l.t != nil {
+			l.t.Logf("%s %s", l.prefix, l.buf[:i])
+		}
+		l.buf = l.buf[i+1:]
+	}
+	return len(p), nil
+}
+
+type readCloser struct {
+	io.Reader
+	io.Closer
+}
+
+type writeCloser struct {
+	io.Writer
+	io.Closer
+}
+
+// served is a server with the library's client connected to it through pipes.
+type served struct {
+	cs   *sdk.ClientSession
+	logs *logs
+	done chan error
+}
+
+func start(t *testing.T, o Options, version string) *served {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	s := &served{logs: newLogs(), done: make(chan error, 1)}
+	o.Logf = s.logs.Logf
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		err := Serve(ctx, inR, outW, o)
+		outW.Close()
+		s.done <- err
+	}()
+	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil)
+	tr := &sdk.IOTransport{
+		Reader: readCloser{io.TeeReader(outR, newTestLog(t, "server:")), outR},
+		Writer: writeCloser{io.MultiWriter(inW, newTestLog(t, "client:")), inW},
+	}
+	cs, err := client.Connect(ctx, tr, &sdk.ClientSessionOptions{ProtocolVersion: version})
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	s.cs = cs
+	t.Cleanup(func() {
+		cs.Close()
+		select {
+		case <-s.done:
+		case <-time.After(5 * time.Second):
+			t.Error("Serve did not end after the client closed")
+		}
+		cancel()
+		t.Logf("the log:\n%s", s.logs.all())
+	})
+	return s
+}
+
+func call(t *testing.T, s *served, tool, args string) *sdk.CallToolResult {
+	t.Helper()
+	res, err := callCtx(context.Background(), s, tool, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func callCtx(ctx context.Context, s *served, tool, args string) (*sdk.CallToolResult, error) {
+	return s.cs.CallTool(ctx, &sdk.CallToolParams{Name: tool, Arguments: json.RawMessage(args)})
+}
+
+func textOf(t *testing.T, res *sdk.CallToolResult) string {
+	t.Helper()
+	if len(res.Content) != 1 {
+		t.Fatalf("%d contents", len(res.Content))
+	}
+	tc, ok := res.Content[0].(*sdk.TextContent)
+	if !ok {
+		t.Fatalf("content is %T", res.Content[0])
+	}
+	return tc.Text
+}
+
+func on() bool  { return true }
+func off() bool { return false }
+
+func sameJSON(t *testing.T, got, want string) {
+	t.Helper()
+	var g, w any
+	if err := json.Unmarshal([]byte(got), &g); err != nil {
+		t.Fatalf("%v: %s", err, got)
+	}
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		t.Fatal(err)
+	}
+	gb, _ := json.Marshal(g)
+	wb, _ := json.Marshal(w)
+	if string(gb) != string(wb) {
+		t.Fatalf("got  %s\nwant %s", gb, wb)
+	}
+}
+
+const versionLegacy = "2025-11-25"
+
+func TestListAlsoWhenOff(t *testing.T) {
+	for _, version := range []string{"", versionLegacy} { // "": the library's newest
+		t.Run("protocol "+version, func(t *testing.T) {
+			a := &stand{tools: testTools, answer: echo}
+			s := start(t, Options{Version: "1.2.3", Enabled: off, Analysis: a, Instructions: "Call guide first."}, version)
+
+			init := s.cs.InitializeResult()
+			if init.ServerInfo.Name != "acr-setup-studio" || init.ServerInfo.Version != "1.2.3" {
+				t.Fatalf("server info %+v", init.ServerInfo)
+			}
+			if init.Instructions != "Call guide first." {
+				t.Fatalf("instructions %q", init.Instructions)
+			}
+			t.Logf("protocol version answered: %s", init.ProtocolVersion)
+
+			res, err := s.cs.ListTools(context.Background(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Tools) != 2 {
+				t.Fatalf("%d tools", len(res.Tools))
+			}
+			for i, tool := range res.Tools {
+				want := testTools[i]
+				if tool.Name != want.Name || tool.Description != want.Description {
+					t.Fatalf("tool %d: %s %q", i, tool.Name, tool.Description)
+				}
+				schema, _ := json.Marshal(tool.InputSchema)
+				sameJSON(t, string(schema), string(want.Input))
+				an := tool.Annotations
+				if an == nil || !an.ReadOnlyHint || an.DestructiveHint == nil || *an.DestructiveHint ||
+					an.OpenWorldHint == nil || *an.OpenWorldHint {
+					t.Fatalf("tool %s annotations %+v", tool.Name, an)
+				}
+			}
+			if a.calls.Load() != 0 {
+				t.Fatal("listing called the analysis")
+			}
+			s.logs.waitFor(t, "started", "1.2.3")
+		})
+	}
+}
+
+func TestCall(t *testing.T) {
+	a := &stand{tools: testTools, answer: echo}
+	s := start(t, Options{Enabled: on, Analysis: a}, "")
+	res := call(t, s, "measure", `{"run":"Stratos.acrdrive", "from_s": 10}`)
+	if res.IsError {
+		t.Fatal("marked as an error")
+	}
+	sameJSON(t, textOf(t, res), `{"tool":"measure","args":{"from_s":10,"run":"Stratos.acrdrive"}}`)
+	s.logs.waitFor(t, "call measure", "Stratos.acrdrive", "answered")
+}
+
+func TestOffThenOnWithoutARestart(t *testing.T) {
+	var enabled atomic.Bool
+	a := &stand{tools: testTools, answer: echo}
+	s := start(t, Options{Enabled: enabled.Load, Analysis: a}, "")
+
+	for _, tool := range []string{"list_runs", "measure"} {
+		res := call(t, s, tool, `{"run":"x.acrdrive"}`)
+		want := `Turn on "Enable MCP (experimental)" in the menu of ACR Setup Studio Companion, next to the clock.`
+		if !res.IsError || textOf(t, res) != want {
+			t.Fatalf("%s: error %v, %q", tool, res.IsError, textOf(t, res))
+		}
+	}
+	if a.calls.Load() != 0 {
+		t.Fatal("the analysis was called while off")
+	}
+	s.logs.waitFor(t, "call list_runs", "off")
+
+	enabled.Store(true)
+	res := call(t, s, "list_runs", `{}`)
+	if res.IsError || a.calls.Load() != 1 {
+		t.Fatalf("on: error %v, %d calls", res.IsError, a.calls.Load())
+	}
+}
+
+func TestStillCalculatingThenTheResult(t *testing.T) {
+	release := make(chan struct{})
+	a := &stand{tools: testTools, answer: func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+		<-release
+		return echo(ctx, tool, args)
+	}}
+	s := start(t, Options{Enabled: on, Analysis: a, Wait: 20 * time.Millisecond}, "")
+
+	res := call(t, s, "measure", `{"run":"a.acrdrive","from_s":1}`)
+	if res.IsError || textOf(t, res) != wantStill {
+		t.Fatalf("error %v, %q", res.IsError, textOf(t, res))
+	}
+	s.logs.waitFor(t, "call measure", "still calculating")
+	close(release)
+	s.logs.waitFor(t, "calculation measure", "answered")
+
+	// the same arguments in another key order and spacing get the kept result at once
+	res = call(t, s, "measure", "{ \"from_s\" : 1,\n \"run\": \"a.acrdrive\" }")
+	if res.IsError {
+		t.Fatal("marked as an error")
+	}
+	sameJSON(t, textOf(t, res), `{"tool":"measure","args":{"from_s":1,"run":"a.acrdrive"}}`)
+	if a.calls.Load() != 1 {
+		t.Fatalf("calculated %d times", a.calls.Load())
+	}
+}
+
+func TestTwoDifferentCallsAtOnce(t *testing.T) {
+	arrived := make(chan struct{}, 2)
+	both := make(chan struct{})
+	var once sync.Once
+	var n atomic.Int32
+	a := &stand{tools: testTools, answer: func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+		arrived <- struct{}{}
+		if n.Add(1) == 2 {
+			once.Do(func() { close(both) })
+		}
+		<-both // each waits for the other: they run at the same time
+		return echo(ctx, tool, args)
+	}}
+	s := start(t, Options{Enabled: on, Analysis: a, Wait: 5 * time.Second}, "")
+
+	var wg sync.WaitGroup
+	results := make([]*sdk.CallToolResult, 2)
+	errs := make([]error, 2)
+	for i, args := range []string{`{"run":"a.acrdrive"}`, `{"run":"b.acrdrive"}`} {
+		wg.Go(func() { results[i], errs[i] = callCtx(context.Background(), s, "measure", args) })
+	}
+	wg.Wait()
+	for i, name := range []string{"a", "b"} {
+		if errs[i] != nil {
+			t.Fatal(errs[i])
+		}
+		sameJSON(t, textOf(t, results[i]), `{"tool":"measure","args":{"run":"`+name+`.acrdrive"}}`)
+	}
+}
+
+func TestClientCancelsAndTheWorkStillEnds(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	ctxErr := make(chan error, 1)
+	a := &stand{tools: testTools, answer: func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+		close(started)
+		<-release
+		ctxErr <- ctx.Err()
+		return echo(ctx, tool, args)
+	}}
+	s := start(t, Options{Enabled: on, Analysis: a, Wait: 5 * time.Second}, "")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() {
+		_, err := callCtx(ctx, s, "measure", `{"run":"a.acrdrive"}`)
+		errc <- err
+	}()
+	<-started
+	cancel()
+	if err := <-errc; !errors.Is(err, context.Canceled) {
+		t.Fatalf("the client's call: %v", err)
+	}
+	s.logs.waitFor(t, "call measure", "no answer")
+
+	close(release)
+	if err := <-ctxErr; err != nil {
+		t.Fatalf("the calculation's context: %v", err)
+	}
+	s.logs.waitFor(t, "calculation measure", "answered")
+	res := call(t, s, "measure", `{"run":"a.acrdrive"}`)
+	sameJSON(t, textOf(t, res), `{"tool":"measure","args":{"run":"a.acrdrive"}}`)
+	if a.calls.Load() != 1 {
+		t.Fatalf("calculated %d times", a.calls.Load())
+	}
+}
+
+func TestAnalysisErrorPassesAsItIs(t *testing.T) {
+	answer := `{"error":"no-run","message":"There is no run called x.acrdrive."}`
+	a := &stand{tools: testTools, answer: func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+		return json.RawMessage(answer), nil
+	}}
+	s := start(t, Options{Enabled: on, Analysis: a}, "")
+	res := call(t, s, "measure", `{"run":"x.acrdrive"}`)
+	if !res.IsError || textOf(t, res) != answer {
+		t.Fatalf("error %v, %q", res.IsError, textOf(t, res))
+	}
+	s.logs.waitFor(t, "call measure", "error answer")
+}
+
+func TestGoErrorDoesNotReachTheClient(t *testing.T) {
+	a := &stand{tools: testTools, answer: func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+		return nil, errors.New(`open C:\Users\Somebody\Documents\acr-recordings\x.acrdrive: Access is denied.`)
+	}}
+	s := start(t, Options{Enabled: on, Analysis: a}, "")
+	res := call(t, s, "measure", `{"run":"x.acrdrive"}`)
+	if !res.IsError || textOf(t, res) != wantFailed {
+		t.Fatalf("error %v, %q", res.IsError, textOf(t, res))
+	}
+	s.logs.waitFor(t, "calculation measure", "failed: open x.acrdrive: Access is denied.")
+	if all := s.logs.all(); strings.Contains(all, "Somebody") || strings.Contains(all, `\`) {
+		t.Fatalf("the log holds a folder:\n%s", all)
+	}
+}
+
+func TestWithoutFolders(t *testing.T) {
+	for in, want := range map[string]string{
+		`open C:\Users\Some Body\Documents\acr-recordings\x y.acrdrive: Access is denied.`: `open x y.acrdrive: Access is denied.`,
+		`read d:/runs/a.acrdrive: EOF`: `read a.acrdrive: EOF`,
+		`stat C:\: no`:                 `stat : no`,
+		`no path here: 1:2`:            `no path here: 1:2`,
+	} {
+		if got := withoutFolders(in); got != want {
+			t.Errorf("withoutFolders(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestPanicIsAnErrorAndTheServerGoesOn(t *testing.T) {
+	a := &stand{tools: testTools, answer: func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+		if tool == "measure" {
+			var m []int
+			_ = m[3]
+		}
+		return echo(ctx, tool, args)
+	}}
+	s := start(t, Options{Enabled: on, Analysis: a}, "")
+	res := call(t, s, "measure", `{"run":"x.acrdrive"}`)
+	if !res.IsError || textOf(t, res) != wantFailed {
+		t.Fatalf("error %v, %q", res.IsError, textOf(t, res))
+	}
+	s.logs.waitFor(t, "calculation measure", "panic", "index out of range")
+	res = call(t, s, "list_runs", `{}`)
+	if res.IsError {
+		t.Fatal("the next call failed")
+	}
+}
+
+func TestLogHoldsNoArgumentsAndNoFolders(t *testing.T) {
+	a := &stand{tools: testTools, answer: echo}
+	s := start(t, Options{Enabled: on, Analysis: a}, "")
+	call(t, s, "measure", `{"run":"C:\\Users\\Somebody\\Documents\\acr-recordings\\Stratos 2026-12-07.acrdrive","other":"b.ACRDRIVE","note":"secret-word","n":[1,2]}`)
+	line := s.logs.waitFor(t, "call measure", "answered")
+	if !strings.Contains(line, "Stratos 2026-12-07.acrdrive") || !strings.Contains(line, "b.ACRDRIVE") {
+		t.Fatalf("the run file names are missing: %s", line)
+	}
+	all := s.logs.all()
+	for _, bad := range []string{"secret-word", "Somebody", "acr-recordings", `\`, "[1,2]"} {
+		if strings.Contains(all, bad) {
+			t.Fatalf("the log holds %q:\n%s", bad, all)
+		}
+	}
+}
+
+func TestToolsErrorEndsServe(t *testing.T) {
+	l := newLogs()
+	a := &stand{err: errors.New("the site's modules did not load")}
+	err := Serve(context.Background(), strings.NewReader(""), io.Discard, Options{Analysis: a, Logf: l.Logf})
+	if err == nil {
+		t.Fatal("no error")
+	}
+	l.waitFor(t, "the site's modules did not load")
+}
+
+// raw is a server on plain pipes, for what the library's client cannot send.
+type raw struct {
+	in    *io.PipeWriter
+	lines chan string
+	done  chan error
+	logs  *logs
+}
+
+func startRaw(t *testing.T, o Options) *raw {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	r := &raw{in: inW, lines: make(chan string, 100), done: make(chan error, 1), logs: newLogs()}
+	o.Logf = r.logs.Logf
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		err := Serve(ctx, inR, outW, o)
+		outW.Close()
+		r.done <- err
+	}()
+	go func() {
+		sc := bufio.NewScanner(outR)
+		for sc.Scan() {
+			r.lines <- sc.Text()
+		}
+		close(r.lines)
+	}()
+	t.Cleanup(func() {
+		inW.Close()
+		cancel()
+		outR.Close()
+		t.Logf("the log:\n%s", r.logs.all())
+	})
+	return r
+}
+
+func (r *raw) send(t *testing.T, line string) {
+	t.Helper()
+	if _, err := io.WriteString(r.in, line+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("client: %s", line)
+}
+
+// read gives the next line on the output, and checks that it is a JSON-RPC message.
+func (r *raw) read(t *testing.T) string {
+	t.Helper()
+	select {
+	case line, ok := <-r.lines:
+		if !ok {
+			t.Fatal("the output closed")
+		}
+		t.Logf("server: %s", line)
+		if _, err := jsonrpc.DecodeMessage([]byte(line)); err != nil && !strings.Contains(line, `"id":null`) {
+			t.Fatalf("not a JSON-RPC message: %v", err)
+		}
+		return line
+	case <-time.After(5 * time.Second):
+		t.Fatal("no line on the output")
+		return ""
+	}
+}
+
+const initLine = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+
+func (r *raw) initialize(t *testing.T) {
+	t.Helper()
+	r.send(t, initLine)
+	if line := r.read(t); !strings.Contains(line, `"acr-setup-studio"`) {
+		t.Fatalf("initialize: %s", line)
+	}
+	r.send(t, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+}
+
+func TestDamagedLinesOnTheInput(t *testing.T) {
+	r := startRaw(t, Options{Enabled: on, Analysis: &stand{tools: testTools, answer: echo}})
+	r.send(t, `this is not JSON {`)
+	if got := r.read(t); got != `{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}` {
+		t.Fatalf("got %s", got)
+	}
+	r.send(t, `{"hello":1}`)
+	if got := r.read(t); got != `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}` {
+		t.Fatalf("got %s", got)
+	}
+	r.send(t, ``) // an empty line is no message, and gets no answer
+	r.initialize(t)
+	r.send(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_runs","arguments":{}}}`)
+	if got := r.read(t); !strings.Contains(got, `"id":2`) || !strings.Contains(got, `list_runs`) {
+		t.Fatalf("got %s", got)
+	}
+	r.logs.waitFor(t, "damaged line")
+	r.in.Close()
+	select {
+	case err := <-r.done:
+		if err != nil {
+			t.Fatalf("Serve: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve did not end")
+	}
+}
+
+func TestEndsWithin300msWhileACalculationRuns(t *testing.T) {
+	started := make(chan struct{})
+	forever := make(chan struct{})
+	t.Cleanup(func() { close(forever) })
+	a := &stand{tools: testTools, answer: func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+		close(started)
+		<-forever // ignores its context
+		return json.RawMessage(`{}`), nil
+	}}
+	r := startRaw(t, Options{Version: "1.2.3", Enabled: on, Analysis: a})
+	r.initialize(t)
+	r.send(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"measure","arguments":{"run":"a.acrdrive"}}}`)
+	<-started
+
+	closed := time.Now()
+	r.in.Close()
+	select {
+	case err := <-r.done:
+		took := time.Since(closed)
+		if took > 300*time.Millisecond {
+			t.Fatalf("Serve took %v after the input closed", took)
+		}
+		t.Logf("Serve ended %v after the input closed", took)
+		if err != nil {
+			t.Fatalf("Serve: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve did not end")
+	}
+	r.logs.waitFor(t, "ended", "input closed")
+}
+
+// the texts as the brief gives them
+const (
+	wantStill  = "Still calculating. Call this tool again with the same arguments."
+	wantFailed = "The calculation failed. The details are in mcp.log."
+)
+
+func TestServerEndCancelsTheCalculation(t *testing.T) {
+	started := make(chan struct{})
+	ctxErr := make(chan error, 1)
+	a := &stand{tools: testTools, answer: func(ctx context.Context, _ string, _ json.RawMessage) (json.RawMessage, error) {
+		close(started)
+		<-ctx.Done()
+		ctxErr <- ctx.Err()
+		return nil, ctx.Err()
+	}}
+	inR, inW := io.Pipe()
+	defer inW.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	l := newLogs()
+	done := make(chan error, 1)
+	go func() { done <- Serve(ctx, inR, io.Discard, Options{Enabled: on, Analysis: a, Logf: l.Logf}) }()
+	for _, line := range []string{initLine, `{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"measure","arguments":{}}}`} {
+		io.WriteString(inW, line+"\n")
+	}
+	<-started
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Serve: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve did not end")
+	}
+	select {
+	case err := <-ctxErr:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("the calculation's context: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server's end did not reach the calculation")
+	}
+	l.waitFor(t, "call measure", "no answer, the server ended")
+	l.waitFor(t, "mcp ended: stopped")
+}

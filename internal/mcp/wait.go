@@ -1,0 +1,243 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+// result is what a calculation gave: the analysis's answer, or a Go error.
+type result struct {
+	answer json.RawMessage
+	err    error
+}
+
+// panicError is a panic inside the analysis, turned into an error.
+type panicError struct{ value any }
+
+func (e *panicError) Error() string { return fmt.Sprintf("panic: %v", e.value) }
+
+// works keeps the calculations the calls started. A calculation goes on when its call stops waiting for it; the next
+// call with the same tool and arguments joins it, or takes its result. A result is given once (to every call waiting
+// at that moment), then forgotten; one nobody takes is forgotten after keep. At most max calculations are kept,
+// running or ended.
+type works struct {
+	ctx   context.Context // the server's: only its end cancels a calculation
+	run   func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error)
+	ended func(tool string, args json.RawMessage, took time.Duration, r result) // for the log; may be nil
+	keep  time.Duration
+	max   int
+
+	mu    sync.Mutex
+	all   map[string]*work
+	seq   uint64        // counts the calculations that ended, for their order
+	freed chan struct{} // closed and replaced when a calculation ends or is forgotten: a place may be free
+	// for the tests
+	changed chan struct{} // closed and replaced at every change below or above
+	waiting int           // calls waiting in get
+	endedN  int           // calculations ended in all
+}
+
+type work struct {
+	key    string
+	done   chan struct{} // closed when r is set
+	r      result
+	seq    uint64      // set when it ends
+	forget *time.Timer // set when it ends
+}
+
+func newWorkKeeper(ctx context.Context, run func(context.Context, string, json.RawMessage) (json.RawMessage, error),
+	ended func(string, json.RawMessage, time.Duration, result)) *works {
+	return &works{ctx: ctx, run: run, ended: ended, keep: 10 * time.Minute, max: 8,
+		all: map[string]*work{}, freed: make(chan struct{}), changed: make(chan struct{})}
+}
+
+// get gives the result of tool with args. ready is false when timeout came first, or ctx ended; the calculation goes
+// on either way.
+func (ws *works) get(ctx context.Context, timeout <-chan time.Time, tool string, args json.RawMessage) (r result, ready bool) {
+	key := keyOf(tool, args)
+	ws.mu.Lock()
+	for {
+		w := ws.all[key]
+		if w == nil && len(ws.all) >= ws.max {
+			ws.forgetOldestEnded()
+		}
+		if w == nil && len(ws.all) < ws.max {
+			w = ws.start(key, tool, args)
+		}
+		if w != nil {
+			ws.mu.Unlock()
+			return ws.await(ctx, timeout, w)
+		}
+		// every place holds a calculation that still runs: wait for one to end
+		freed := ws.freed
+		ws.waiting++
+		ws.note(false)
+		ws.mu.Unlock()
+		select {
+		case <-freed:
+		case <-timeout:
+			ws.stopWaiting()
+			return result{}, false
+		case <-ctx.Done():
+			ws.stopWaiting()
+			return result{}, false
+		}
+		ws.mu.Lock()
+		ws.waiting--
+	}
+}
+
+func (ws *works) stopWaiting() {
+	ws.mu.Lock()
+	ws.waiting--
+	ws.mu.Unlock()
+}
+
+// await waits for w, and takes its result if it ended.
+func (ws *works) await(ctx context.Context, timeout <-chan time.Time, w *work) (result, bool) {
+	ws.mu.Lock()
+	ws.waiting++
+	ws.note(false)
+	ws.mu.Unlock()
+	cancelled := false
+	select {
+	case <-w.done:
+	case <-timeout:
+	case <-ctx.Done():
+		cancelled = true
+	}
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	ws.waiting--
+	if cancelled || !isClosed(w.done) {
+		// a call given up on takes nothing: its answer would not reach anyone
+		return result{}, false
+	}
+	if ws.all[w.key] == w {
+		ws.drop(w)
+	}
+	return w.r, true
+}
+
+// start runs a new calculation. ws.mu is held.
+func (ws *works) start(key, tool string, args json.RawMessage) *work {
+	w := &work{key: key, done: make(chan struct{})}
+	ws.all[key] = w
+	go func() {
+		began := time.Now()
+		r := ws.safeRun(tool, args)
+		took := time.Since(began)
+		ws.finish(w, r)
+		if ws.ended != nil {
+			ws.ended(tool, args, took, r)
+		}
+	}()
+	return w
+}
+
+// finish keeps the result of w, and starts the clock that forgets it.
+func (ws *works) finish(w *work, r result) {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	w.r = r
+	ws.seq++
+	w.seq = ws.seq
+	ws.endedN++
+	w.forget = time.AfterFunc(ws.keep, func() {
+		ws.mu.Lock()
+		defer ws.mu.Unlock()
+		if ws.all[w.key] == w {
+			ws.drop(w)
+		}
+	})
+	close(w.done)
+	ws.note(true)
+}
+
+// safeRun runs the calculation; a panic becomes a *panicError.
+func (ws *works) safeRun(tool string, args json.RawMessage) (r result) {
+	defer func() {
+		if v := recover(); v != nil {
+			r = result{err: &panicError{value: v}}
+		}
+	}()
+	answer, err := ws.run(ws.ctx, tool, args)
+	if err == nil && len(bytes.TrimSpace(answer)) == 0 {
+		err = errors.New("the analysis gave no answer")
+	}
+	return result{answer: answer, err: err}
+}
+
+// forgetOldestEnded forgets the result that ended first, if any. ws.mu is held.
+func (ws *works) forgetOldestEnded() {
+	var oldest *work
+	for _, w := range ws.all {
+		if isClosed(w.done) && (oldest == nil || w.seq < oldest.seq) {
+			oldest = w
+		}
+	}
+	if oldest != nil {
+		ws.drop(oldest)
+	}
+}
+
+// drop forgets w. ws.mu is held.
+func (ws *works) drop(w *work) {
+	delete(ws.all, w.key)
+	if w.forget != nil {
+		w.forget.Stop()
+	}
+	ws.note(true)
+}
+
+// note wakes those waiting for a change; freed: a place may have become free. ws.mu is held.
+func (ws *works) note(freed bool) {
+	if freed {
+		close(ws.freed)
+		ws.freed = make(chan struct{})
+	}
+	close(ws.changed)
+	ws.changed = make(chan struct{})
+}
+
+func isClosed(c chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}
+
+// keyOf names a calculation: the tool and its arguments, written the same way whatever their key order and white
+// space. No arguments are the same as {}.
+func keyOf(tool string, args json.RawMessage) string {
+	return tool + "\n" + string(normalJSON(args))
+}
+
+// normalJSON writes args with sorted keys and no white space, numbers as they were written. Arguments that are not
+// JSON stay as they are.
+func normalJSON(args json.RawMessage) json.RawMessage {
+	args = bytes.TrimSpace(args)
+	if len(args) == 0 {
+		return json.RawMessage("{}")
+	}
+	d := json.NewDecoder(bytes.NewReader(args))
+	d.UseNumber()
+	var v any
+	if err := d.Decode(&v); err != nil {
+		return args
+	}
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	if err := e.Encode(v); err != nil {
+		return args
+	}
+	return bytes.TrimSpace(b.Bytes())
+}

@@ -86,6 +86,30 @@ func TestRotation(t *testing.T) {
 	}
 }
 
+func TestOtherName(t *testing.T) {
+	dir := t.TempDir()
+	hide := map[string]string{`C:\Users\Somebody`: "%USERPROFILE%"}
+	l := OpenNamed(dir, "mcp", fixedClock, hide)
+	defer l.Close()
+	if l.Path() != filepath.Join(dir, "mcp.log") {
+		t.Fatalf("Path = %q", l.Path())
+	}
+	big := strings.Repeat("x", 1<<20) + "\n"
+	if err := os.WriteFile(l.Path(), []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l.Printf(`failed: open C:\Users\Somebody\Documents\x.acrdrive`)
+	if got := readLog(t, l); got != "2026-12-07 09:05:03 failed: open %USERPROFILE%\\Documents\\x.acrdrive\n" {
+		t.Fatalf("got %q", got)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "mcp-old.log")); err != nil || string(b) != big {
+		t.Fatalf("old file: %d bytes, %v", len(b), err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "companion.log")); !os.IsNotExist(err) {
+		t.Fatalf("companion.log exists or stat failed: %v", err)
+	}
+}
+
 func TestNoRotationAtExactly1MiB(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir, fixedClock, nil)
