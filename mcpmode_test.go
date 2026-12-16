@@ -40,7 +40,7 @@ const (
 func TestMain(m *testing.M) {
 	if os.Getenv(childEnv) == "1" {
 		places := mcpPlaces{appDir: os.Getenv(childAppEnv), defaultRuns: os.Getenv(childRunsEnv), saveFile: os.Getenv(childSaveEnv)}
-		os.Exit(serveMCP(os.Stdin, os.Stdout, strings.Fields(os.Getenv(childArgsEnv)), places, testSite(), mcpHidden(), mcpWords()))
+		os.Exit(serveMCP(os.Stdin, os.Stdout, strings.Fields(os.Getenv(childArgsEnv)), places, siteFiles(), mcpHidden(), mcpWords()))
 	}
 	os.Exit(m.Run())
 }
@@ -58,14 +58,11 @@ func (l layered) Open(name string) (fs.File, error) {
 	return nil, fs.ErrNotExist
 }
 
-// testSite is the embedded site with internal/analysis's stand-in tools.js over it, until the submodule has the
-// site's own.
-func testSite() fs.FS { return layered{os.DirFS("internal/analysis/testdata/site"), siteFiles()} }
-
-// madeRunFile is a made-up run file of n records, made by the embedded site's own encodeRun.
+// madeRunFile is a made-up run file of n records, made by the embedded site's own encodeRun (internal/analysis's
+// test module test/maderun.js over the embedded site).
 func madeRunFile(t *testing.T, n int) []byte {
 	t.Helper()
-	e, err := jsengine.New(testSite())
+	e, err := jsengine.New(layered{os.DirFS("internal/analysis/testdata/site"), siteFiles()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,6 +185,39 @@ func (c *mcpChild) call(tool, args string) (string, bool) {
 	return res.Content[0].Text, res.IsError
 }
 
+// nodeAnswers are the site's analysis's answers in Node (internal/analysis/testdata/node/answers.mjs), for the runs it
+// wrote into runsDir; ok is false when there is no Node.
+func nodeAnswers(t *testing.T, runsDir string) (n struct {
+	Questions []struct {
+		Tool string          `json:"tool"`
+		Args json.RawMessage `json:"args"`
+	} `json:"questions"`
+	Answers []string `json:"answers"`
+}, ok bool) {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		return n, false
+	}
+	site, err := filepath.Abs("site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), mcpTestTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, filepath.Join("internal", "analysis", "testdata", "node", "answers.mjs"), site, runsDir)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil || stderr.Len() > 0 {
+		t.Fatalf("node: %v\n%s", err, stderr.String())
+	}
+	if err := json.Unmarshal(out, &n); err != nil || len(n.Questions) == 0 || len(n.Questions) != len(n.Answers) {
+		t.Fatalf("node's answers: %v %.300s", err, out)
+	}
+	return n, true
+}
+
 func writeSettings(t *testing.T, dir string, s settings.Settings) {
 	t.Helper()
 	if err := settings.Save(dir, s); err != nil {
@@ -245,7 +275,7 @@ func TestMCPProcess(t *testing.T) {
 		t.Errorf("initialize: %v %.300s", err, init)
 	}
 	fmt.Fprintln(c.in, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	if list := c.request("tools/list", `{}`); !strings.Contains(string(list), `"name":"run_info"`) || !strings.Contains(string(list), `"name":"guide"`) {
+	if list := c.request("tools/list", `{}`); !strings.Contains(string(list), `"name":"run_overview"`) || !strings.Contains(string(list), `"name":"guide"`) {
 		t.Errorf("tools/list: %s", list)
 	}
 	// the guide, from Go
@@ -256,27 +286,21 @@ func TestMCPProcess(t *testing.T) {
 		t.Errorf("skills/list: %.300s", list)
 	}
 
-	// a question that reads a run of the folder the settings name
+	// the runs of the folder the settings name
 	if text, isError := c.call("list_runs", `{}`); isError || !strings.Contains(text, `"Stratos chosen.acrdrive"`) || strings.Contains(text, "default") {
 		t.Errorf("list_runs: %v %s", isError, text)
 	}
-	if text, isError := c.call("run_info", `{"run":"Stratos chosen.acrdrive"}`); isError || !strings.Contains(text, `"records":40`) {
-		t.Errorf("run_info: %v %s", isError, text)
-	}
 	// refused, damaged
-	if text, isError := c.call("run_info", `{"run":"missing.acrdrive"}`); !isError || !strings.Contains(text, `"unknown-run"`) {
+	if text, isError := c.call("run_overview", `{"run":"missing.acrdrive"}`); !isError || !strings.Contains(text, `"unknown-run"`) {
 		t.Errorf("a missing run: %v %s", isError, text)
 	}
-	if text, isError := c.call("run_info", `{"run":"damaged.acrdrive"}`); !isError || !strings.Contains(text, `"not-a-run"`) {
+	if text, isError := c.call("run_overview", `{"run":"damaged.acrdrive"}`); !isError || !strings.Contains(text, `"not-a-run"`) {
 		t.Errorf("a damaged run: %v %s", isError, text)
 	}
-	// the car's data from the embedded site, with its gearing data
-	if text, isError := c.call("car", `{"slug":"lancia-stratos"}`); isError || !strings.Contains(text, `"gearingSlug":"lancia-stratos"`) {
-		t.Errorf("car: %v %s", isError, text)
-	}
-	// the save file is missing
-	if text, isError := c.call("save_info", `{}`); isError || !strings.Contains(text, `"bytes":null`) {
-		t.Errorf("no save file: %v %s", isError, text)
+	// the car's data from the embedded site, and no save file (quick: no physics model; that comes with Node's
+	// questions below)
+	if text, isError := c.call("setup", `{"car":"lancia-stratos","setup":"Mine"}`); !isError || !strings.Contains(text, `"unknown-setup"`) {
+		t.Errorf("a setup of the player's without a save file: %v %.300s", isError, text)
 	}
 
 	// the checkbox off while it runs, then on again
@@ -297,14 +321,30 @@ func TestMCPProcess(t *testing.T) {
 	// a folder that is missing
 	set.RunsDir = filepath.Join(base, "gone")
 	writeSettings(t, places.appDir, set)
-	if text, isError := c.call("list_runs", `{}`); isError || text != `{"runs":[]}` {
+	if text, isError := c.call("list_runs", `{}`); isError || !strings.Contains(text, `"count":0,"runs":[]`) {
 		t.Errorf("a missing folder: %v %s", isError, text)
 	}
-	// an error from JavaScript
-	if text, isError := c.call("throws", `{}`); !isError || text != "The calculation failed. The details are in mcp.log." {
-		t.Errorf("throws: %v %s", isError, text)
+	// every tool of the embedded site, on two made-up runs, with the same JSON as in Node
+	nodeRuns := filepath.Join(base, "Node Runs")
+	if err := os.MkdirAll(nodeRuns, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	c.call("fail", `{}`)
+	if raceDetector {
+		t.Log("-race: the analysis of a run takes minutes; the answers are set against Node's without -race")
+	} else if n, ok := nodeAnswers(t, nodeRuns); !ok {
+		t.Log("no Node: the answers are not set against Node's")
+	} else {
+		set.RunsDir = nodeRuns
+		writeSettings(t, places.appDir, set)
+		for i, q := range n.Questions {
+			began := time.Now()
+			text, isError := c.call(q.Tool, string(q.Args))
+			t.Logf("%s: %s", q.Tool, time.Since(began).Round(time.Millisecond))
+			if isError || text != n.Answers[i] {
+				t.Errorf("%s %s: isError %v\n   app: %.600s\n  node: %.600s", q.Tool, q.Args, isError, text, n.Answers[i])
+			}
+		}
+	}
 
 	// it ends when its input closes
 	c.in.Close()
@@ -341,7 +381,7 @@ func TestMCPProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"mcp started", "1 other argument was ignored", "the stand-in broke its rule", "fail failed", "mcp ended: the input closed"} {
+	for _, want := range []string{"mcp started", "1 other argument was ignored", "mcp ended: the input closed"} {
 		if !strings.Contains(string(log), want) {
 			t.Errorf("mcp.log has no %q:\n%s", want, log)
 		}
@@ -351,7 +391,7 @@ func TestMCPProcess(t *testing.T) {
 	}
 	all := strings.ToLower(c.stdout.String() + string(log))
 	// the temporary folder's own name (TestMCPProcess<number>), the folders made in it, the user's name and profile folder
-	for _, private := range []string{filepath.Base(filepath.Dir(base)), "Default Runs", "Chosen Runs", "SaveGames", base,
+	for _, private := range []string{filepath.Base(filepath.Dir(base)), "Default Runs", "Chosen Runs", "Node Runs", "SaveGames", base,
 		os.Getenv("USERNAME"), filepath.Base(os.Getenv("USERPROFILE"))} {
 		if len(private) > 2 && strings.Contains(all, strings.ToLower(private)) {
 			t.Errorf("%q is in the output or the log:\n%s\n%s", private, c.stdout.String(), log)

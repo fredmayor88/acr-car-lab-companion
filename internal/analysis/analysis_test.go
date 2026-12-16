@@ -135,6 +135,12 @@ type world struct {
 
 func newWorld(t *testing.T, change func(h *Host)) *world {
 	t.Helper()
+	return newWorldOf(t, standIn(), change)
+}
+
+// newWorldOf is newWorld with the site's files given.
+func newWorldOf(t *testing.T, files fs.FS, change func(h *Host)) *world {
+	t.Helper()
 	w := &world{t: t, logs: newLogs(), served: make(chan error, 1)}
 	base := t.TempDir()
 	w.runsDir.Store(filepath.Join(base, "Runs"))
@@ -147,7 +153,7 @@ func newWorld(t *testing.T, change func(h *Host)) *world {
 	if change != nil {
 		change(&h)
 	}
-	a, err := New(standIn(), h, w.logs.Logf)
+	a, err := New(files, h, w.logs.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,15 +518,25 @@ func TestNewStartsNoEngineAndToolsIsQuick(t *testing.T) {
 	t.Logf("Tools() again took %s", time.Since(began))
 }
 
+// without is a file system without the files under one folder.
+type without struct {
+	fs.FS
+	folder string
+}
+
+func (w without) Open(name string) (fs.File, error) {
+	if strings.HasPrefix(name, w.folder+"/") {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	return w.FS.Open(name)
+}
+
 func TestToolsFailsWithoutTheSiteAnalysis(t *testing.T) {
-	a, err := New(os.DirFS("../../site"), Host{}, nil) // the submodule has no js/analysis/tools.js yet
+	a, err := New(without{os.DirFS("../../site"), "js/analysis"}, Host{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	if _, err := os.Stat("../../site/js/analysis/tools.js"); err == nil {
-		t.Skip("the submodule has the site's tools.js now")
-	}
 	if _, err := a.Tools(); err == nil {
 		t.Fatal("no error without tools.js")
 	}
