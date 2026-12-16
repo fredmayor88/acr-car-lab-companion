@@ -6,6 +6,9 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +25,7 @@ func TestSiteFilesHoldOnlyWhatTheAnalysisUses(t *testing.T) {
 	for _, d := range top {
 		names = append(names, d.Name())
 	}
-	if len(names) != 3 || names[0] != "data" || names[1] != "js" || names[2] != "setups-data" {
+	if len(names) != 2 || names[0] != "js" || names[1] != "setups-data" {
 		t.Errorf("the embedded site has %v", names)
 	}
 	n := 0
@@ -48,13 +51,15 @@ func TestSiteFilesHoldOnlyWhatTheAnalysisUses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"js/setups/runfile.js", "js/gearing.js", "js/i18n.js", "setups-data/lancia-stratos.json",
-		"setups-data/lancia-stratos.game.json", "data/lancia-stratos.json"} {
+	for _, name := range []string{"js/setups/runfile.js", "js/i18n.js", "setups-data/lancia-stratos.json",
+		"setups-data/lancia-stratos.game.json"} {
 		if _, err := fs.Stat(files, name); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	for _, name := range []string{"index.html", "site/js/gearing.js", "../go.mod"} {
+	// page code and data the analysis cannot reach (no host function serves data/)
+	for _, name := range []string{"index.html", "site/js/gearing.js", "../go.mod", "data/lancia-stratos.json", "js/gearing.js",
+		"js/setups/page.js", "js/setups/view3d.js", "js/app.js"} {
 		if _, err := fs.Stat(files, name); err == nil {
 			t.Errorf("%s is embedded", name)
 		}
@@ -68,9 +73,6 @@ func TestTheEngineRunsTheEmbeddedSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	if err := e.Load("gearing", "js/gearing.js"); err != nil {
-		t.Fatal(err)
-	}
 	if err := e.Load("runfile", "js/setups/runfile.js"); err != nil {
 		t.Fatal(err)
 	}
@@ -79,5 +81,87 @@ func TestTheEngineRunsTheEmbeddedSite(t *testing.T) {
 	got, err := e.Call(ctx, "runfile", "appVersionText", " 0.7.0 ")
 	if err != nil || string(got) != `"0.7.0"` {
 		t.Errorf("appVersionText: %s %v", got, err)
+	}
+}
+
+// importRE finds the module names of static imports and exports ("... from './x.js'", "import './x.js'") and of
+// dynamic imports with a fixed name.
+var importRE = regexp.MustCompile(`(?m)(?:^|[;}\s])(?:import|export)\s[^'"]*?\bfrom\s*['"]([^'"]+)['"]|(?:^|[;\s])import\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)`)
+
+// imports gives the modules the module name imports, as names in its file system.
+func imports(t *testing.T, files fs.FS, name string) []string {
+	t.Helper()
+	src, err := fs.ReadFile(files, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range importRE.FindAllStringSubmatch(string(src), -1) {
+		spec := m[1] + m[2] + m[3]
+		if !strings.HasPrefix(spec, "./") && !strings.HasPrefix(spec, "../") {
+			t.Errorf("%s imports %q, which is not relative", name, spec)
+			continue
+		}
+		out = append(out, path.Join(path.Dir(name), spec))
+	}
+	return out
+}
+
+// closure gives every module name imports, itself included, sorted.
+func closure(t *testing.T, files fs.FS, name string) []string {
+	seen := map[string]bool{}
+	todo := []string{name}
+	for len(todo) > 0 {
+		n := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
+		todo = append(todo, imports(t, files, n)...)
+	}
+	var out []string
+	for n := range seen {
+		out = append(out, n)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Every import of an embedded module is embedded: no module the analysis loads can miss another.
+func TestEveryImportOfTheEmbeddedModulesIsEmbedded(t *testing.T) {
+	files := siteFiles()
+	js, err := fs.Glob(files, "js/*/*.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	top, _ := fs.Glob(files, "js/*.js")
+	for _, name := range append(js, top...) {
+		for _, imp := range imports(t, files, name) {
+			if _, err := fs.Stat(files, imp); err != nil {
+				t.Errorf("%s imports %s, which is not embedded", name, imp)
+			}
+		}
+	}
+}
+
+// The embedded modules are exactly what the site's js/analysis/tools.js imports, through the app's entry module. Until
+// the submodule holds the site's tools.js, the modules the stand-in's imports and the analysis's modules of the
+// site's commit need (see the report of task 12b) are embedded, and this test only says so.
+func TestTheEmbeddedModulesAreWhatToolsJSImports(t *testing.T) {
+	if _, err := os.Stat("site/js/analysis/tools.js"); err != nil {
+		t.Skip("the submodule has no js/analysis/tools.js yet: the second part of task 12b moves it and makes this test count")
+	}
+	want := closure(t, os.DirFS("site"), "js/analysis/tools.js")
+	var embedded []string
+	fs.WalkDir(siteFiles(), "js", func(name string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			embedded = append(embedded, name)
+		}
+		return err
+	})
+	slices.Sort(embedded)
+	if !slices.Equal(embedded, want) {
+		t.Errorf("embedded %q\nwant     %q", embedded, want)
 	}
 }
