@@ -254,6 +254,10 @@ func TestMCPProcess(t *testing.T) {
 	if text, isError := c.call("run_info", `{"run":"damaged.acrdrive"}`); !isError || !strings.Contains(text, `"not-a-run"`) {
 		t.Errorf("a damaged run: %v %s", isError, text)
 	}
+	// the car's data from the embedded site, with its gearing data
+	if text, isError := c.call("car", `{"slug":"lancia-stratos"}`); isError || !strings.Contains(text, `"gearingSlug":"lancia-stratos"`) {
+		t.Errorf("car: %v %s", isError, text)
+	}
 	// the save file is missing
 	if text, isError := c.call("save_info", `{}`); isError || !strings.Contains(text, `"bytes":null`) {
 		t.Errorf("no save file: %v %s", isError, text)

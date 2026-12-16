@@ -12,10 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/jsengine"
@@ -374,12 +376,14 @@ func TestThroughTheServer(t *testing.T) {
 	// car data from the site's files
 	var car struct {
 		Slug, DataSlug, GameSlug string
+		GearingSlug              *string
 		Known                    bool
 		Cars                     int
 		Setups                   []string
 	}
 	w.callJSON("car", `{"slug":"lancia-stratos"}`, false, &car)
-	if !car.Known || car.DataSlug != "lancia-stratos" || car.GameSlug != "lancia-stratos" || car.Cars < 20 || len(car.Setups) == 0 {
+	if !car.Known || car.DataSlug != "lancia-stratos" || car.GameSlug != "lancia-stratos" || car.GearingSlug == nil ||
+		*car.GearingSlug != "lancia-stratos" || car.Cars < 20 || len(car.Setups) == 0 {
 		t.Errorf("car: %+v", car)
 	}
 	for _, slug := range []string{"no-such-car", "../setups-data/lancia-stratos", "replay-cars", "lancia-stratos.game", ""} {
@@ -714,6 +718,43 @@ func TestTheSaveIsReadOnlyWhenItChanged(t *testing.T) {
 	check("removed", nil, 4)
 	write(fakeSave, at) // back with the time and size it had at first
 	check("back", fakeSave, 5)
+}
+
+// carData gives the car's gearing data (data/<slug>.json) beside its setups data, or null for gearing when the site
+// has none for the car.
+func TestCarDataGearing(t *testing.T) {
+	files := fstest.MapFS{
+		"setups-data/a.json":      {Data: []byte(`{"slug":"a","setups":[{"name":"x"}]}`)},
+		"setups-data/a.game.json": {Data: []byte(`{"slug":"a"}`)},
+		"data/a.json":             {Data: []byte(`{"slug":"a","gear_sets":[]}`)},
+		"setups-data/b.json":      {Data: []byte(`{"slug":"b","setups":[]}`)},
+		"setups-data/b.game.json": {Data: []byte(`{"slug":"b"}`)},
+		"data/c.json":             {Data: []byte(`{"slug":"c"}`)},
+		"setups-data/d.json":      {Data: []byte(`{"slug":"d","setups":[]}`)},
+		"setups-data/d.game.json": {Data: []byte(`{"slug":"d"}`)},
+		"data/d.json":             {Data: []byte(`{`)},
+	}
+	a, err := New(files, Host{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	for _, c := range []struct{ slug, want string }{
+		{"a", `{"data":{"slug":"a","setups":[{"name":"x"}]},"game":{"slug":"a"},"gearing":{"slug":"a","gear_sets":[]}}`},
+		{"b", `{"data":{"slug":"b","setups":[]},"game":{"slug":"b"},"gearing":null}`},
+		{"c", "null"},
+		{"../data/a", "null"},
+	} {
+		v, err := a.hostCarData([]json.RawMessage{json.RawMessage(strconv.Quote(c.slug))})
+		got, _ := json.Marshal(v)
+		if err != nil || string(got) != c.want {
+			t.Errorf("carData(%q) = %s %v, want %s", c.slug, got, err, c.want)
+		}
+	}
+	// gearing data that is not JSON: an error with a fixed sentence
+	if v, err := a.hostCarData([]json.RawMessage{json.RawMessage(`"d"`)}); err == nil || err.Error() != "HostError (car-data): The car's data could not be read." {
+		t.Errorf("carData(d) = %v %v", v, err)
+	}
 }
 
 func TestCars(t *testing.T) {

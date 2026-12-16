@@ -52,6 +52,7 @@ function run(tool, args, host) {
         cars: host.cars().length,
         dataSlug: car?.data?.slug ?? null,
         gameSlug: car?.game?.slug ?? null,
+        gearingSlug: car === null ? null : car.gearing?.slug ?? 'none',
         setups: setups === null ? null : setups.map(s => s.name),
       };
     }

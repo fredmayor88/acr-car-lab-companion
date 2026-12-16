@@ -25,7 +25,7 @@ func TestSiteFilesHoldOnlyWhatTheAnalysisUses(t *testing.T) {
 	for _, d := range top {
 		names = append(names, d.Name())
 	}
-	if len(names) != 2 || names[0] != "js" || names[1] != "setups-data" {
+	if len(names) != 3 || names[0] != "data" || names[1] != "js" || names[2] != "setups-data" {
 		t.Errorf("the embedded site has %v", names)
 	}
 	n := 0
@@ -52,13 +52,13 @@ func TestSiteFilesHoldOnlyWhatTheAnalysisUses(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"js/setups/runfile.js", "js/i18n.js", "setups-data/lancia-stratos.json",
-		"setups-data/lancia-stratos.game.json"} {
+		"setups-data/lancia-stratos.game.json", "data/lancia-stratos.json"} {
 		if _, err := fs.Stat(files, name); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// page code and data the analysis cannot reach (no host function serves data/)
-	for _, name := range []string{"index.html", "site/js/gearing.js", "../go.mod", "data/lancia-stratos.json", "js/gearing.js",
+	// page code (js/gearing.js only once tools.js imports it: part two of task 12b decides by the imports)
+	for _, name := range []string{"index.html", "site/js/gearing.js", "../go.mod", "js/gearing.js",
 		"js/setups/page.js", "js/setups/view3d.js", "js/app.js"} {
 		if _, err := fs.Stat(files, name); err == nil {
 			t.Errorf("%s is embedded", name)
@@ -126,6 +126,20 @@ func closure(t *testing.T, files fs.FS, name string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// Every car of setups-data has its gearing data in data/.
+func TestEveryCarHasItsGearingData(t *testing.T) {
+	games, err := fs.Glob(siteFiles(), "setups-data/*.game.json")
+	if err != nil || len(games) == 0 {
+		t.Fatal(games, err)
+	}
+	for _, g := range games {
+		slug := strings.TrimSuffix(path.Base(g), ".game.json")
+		if _, err := fs.Stat(siteFiles(), "data/"+slug+".json"); err != nil {
+			t.Errorf("%s: %v", slug, err)
+		}
+	}
 }
 
 // Every import of an embedded module is embedded: no module the analysis loads can miss another.

@@ -123,29 +123,36 @@ func (a *Analysis) slugArg(args []json.RawMessage) string {
 	return ""
 }
 
-// hostCarData: host.carData(slug) -> { data: setups-data/<slug>.json, game: setups-data/<slug>.game.json }, or null
-// for a car the site does not have.
+// hostCarData: host.carData(slug) -> { data: setups-data/<slug>.json, game: setups-data/<slug>.game.json,
+// gearing: data/<slug>.json, or null when the site has none for the car }, or null for a car the site does not have.
 func (a *Analysis) hostCarData(args []json.RawMessage) (any, error) {
 	slug := a.slugArg(args)
 	if slug == "" {
 		return nil, nil
 	}
+	unreadable := hostError("car-data", "The car's data could not be read.")
 	data, err := fs.ReadFile(a.site, "setups-data/"+slug+".json")
-	if err != nil {
-		return nil, hostError("car-data", "The car's data could not be read.")
+	if err != nil || !json.Valid(data) {
+		return nil, unreadable
 	}
 	game, err := fs.ReadFile(a.site, "setups-data/"+slug+".game.json")
-	if err != nil {
-		return nil, hostError("car-data", "The car's data could not be read.")
+	if err != nil || !json.Valid(game) {
+		return nil, unreadable
 	}
-	if !json.Valid(data) || !json.Valid(game) {
-		return nil, hostError("car-data", "The car's data could not be read.")
+	gearing, err := fs.ReadFile(a.site, "data/"+slug+".json")
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		gearing = []byte("null")
+	case err != nil || !json.Valid(gearing):
+		return nil, unreadable
 	}
-	out := make([]byte, 0, len(data)+len(game)+20)
+	out := make([]byte, 0, len(data)+len(game)+len(gearing)+32)
 	out = append(out, `{"data":`...)
 	out = append(out, data...)
 	out = append(out, `,"game":`...)
 	out = append(out, game...)
+	out = append(out, `,"gearing":`...)
+	out = append(out, gearing...)
 	out = append(out, '}')
 	return json.RawMessage(out), nil
 }
