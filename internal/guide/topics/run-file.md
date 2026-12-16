@@ -24,7 +24,7 @@
 
 ## Calculated values
 
-- Values marked "model" in what they need come from the car's data and the setup: the wheel travel, room to each stop, stop contact, spring force, wheel rate, the damper's fast range, the floor's height over the ground. The wheel travel is worked out from the recorded spring compression through the car's suspension geometry; with the setup that was driven it is exact to 0.1 mm.
+- Values marked "model" in what they need come from the car's data and the setup: the wheel travel, room to each stop, stop contact, spring force, wheel rate, the damper's fast range. The wheel travel is worked out from the recorded spring compression through the car's suspension geometry; with the setup that was driven it is exact to 0.1 mm.
 - A wrong setup moves every model value. A run with a car the app does not know still opens: the recorded values work, and the values that need car data say why they are missing.
 
 ## The stage

@@ -41,7 +41,6 @@ Left and right do not share one sign rule. Read the sign of each value in `list_
 | `drivetrain.axleSpeedDifference` | the front wheels turn faster |
 | `suspension.wheelTravel` | the wheel up against the body (compressing) |
 | `suspension.compressionSpeed` | compressing |
-| `suspension.floorClearance` | the floor over the ground; negative is under it |
 | `suspension.toBumpStop` | room left; negative is pressed into the stop |
 | `road.slopeAlong` | uphill |
 | `road.slopeAcross` | the road falls to the car's left |

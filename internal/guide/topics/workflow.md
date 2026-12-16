@@ -5,13 +5,13 @@
 - `list_runs`, then `run_overview` of the run the player means. Use the file name exactly as `list_runs` gives it.
 - The first question about a run reads and prepares it, and the first question that needs the model or a second run takes longer again: each can take 10 to 20 seconds. Later questions on the same run are quick. The last two runs are kept.
 - An answer "Still calculating" asks for the same call again with the same arguments.
+- Run files over 200 MB (about 20 minutes of driving) are not read. A question that needs more memory than the app gives is refused; questions about one run at a time still work.
 
 ## The car and the setup
 
 - Values from the model need the car and the setup that was driven. The game records neither the tyres nor which setup was on the car. The run file holds the setup that was selected on the page when the run was saved, and the setup check compares it with the run (topic `run-file`).
 - Values from the model use the setup in `run_overview`. A setup named with the `setup` argument is used even when the check says it does not fit, and a setup the check could not judge is used too.
-- An answer whose numbers come from the model names its setup in a field `setup` (name, source, check, brake bias) when the setup was named, when its check is not "fits", or when its brake bias does not fit. Pass that on with the values.
-- A default setup and one of the player's own can have the same name. The answer then says which one was taken; `own` set to true takes the player's.
+- When an answer names its setup in a field `setup`, pass that on with the values.
 
 ## Measure
 
@@ -20,9 +20,8 @@
 
 ## Two runs
 
-- In the rows of `compare_runs`, `s` and `other_s` are each run's time from its own stage start, as `corners`, `events` and `series` give it. `otherBehind_s` and each corner's `otherLost_s` are on the game's stage clock. The two can differ by about 0.1 s over a stage, and by more for a run without the stage's start.
-- `atStart` holds any time either car stood at the start with the stage clock running.
-- The answer says the cars differ only when that is known.
+- In the rows of `compare_runs`, `s` and `other_s` are each run's time from its own stage start, as `corners`, `events` and `series` give it. `otherBehind_s` and each corner's `otherLost_s` are on the game's stage clock. The two can differ by up to about 0.1 s over a stage, and by more for a run without the stage's start.
+- When both runs hold the stage's start, `atStart` holds any time either car stood at the start with the stage clock running.
 
 ## Before naming a cause
 

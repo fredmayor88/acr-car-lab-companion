@@ -14,10 +14,10 @@ These are not given: they could not be checked, or they are not worked out. The 
 
 - `road.roughness`, `road.bumps`: the road under the wheels.
 - `motion.cornerRadius`: the radius at each moment. `corners` gives each corner's radius.
-- `tyre.squash`, `tyre.slipAngleFromMovement`.
+- `tyre.squash`, `tyre.slipAngleFromMovement`, `tyre.gripCurve`, `axle.firstAtLimit`.
 - `balance.steeringExcess`, `balance.steeringDelay`: steering against what the turn needs, and the delay from steering to turning.
 - `weight.loadTransfer`: the load moved across each axle and its split into springs, anti-roll bars, stops, dampers and links.
-- `suspension.damperSpeed`, `suspension.damperForce`, `suspension.bumpStopForce`, `suspension.antiRollBarForce`. `suspension.compressionSpeed` gives the spring's speed.
+- `suspension.damperSpeed`, `suspension.damperForce`, `suspension.bumpStopForce`, `suspension.antiRollBarForce`, `suspension.floorClearance`. `suspension.compressionSpeed` gives the spring's speed.
 - `suspension.camberToRoad`, `suspension.toeWhileDriving`, `suspension.settlingTime`: not worked out. `suspension.wheelRateAtRest` belongs to the setup: `setup` gives it.
 - `drivetrain.gearRatio`, `drivetrain.powerToRoad`, `drivetrain.loss`.
 - The limiter: the car data's red line is not where the revs stop, so limiter hits are not known.
@@ -35,5 +35,5 @@ These are not given: they could not be checked, or they are not worked out. The 
 ## Limits of the corner list
 
 - A corner is a piece of the driven path that turns by at least 30 degrees with a radius of 400 m or less. Gentler bends are not corners.
-- A bend with a spin in it, or where the car stands (under 5 km/h), is left out: such a path is no road's.
+- A bend with a spin in it, or where the car stands (under 5 km/h), is left out: such a path is no road's. The answers name each bend left out.
 - A corner cut by the stage's start or finish has no length and no turn in degrees; its speeds cover only the part inside the stage.
