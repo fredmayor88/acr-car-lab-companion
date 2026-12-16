@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/analysis"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/jsengine"
 )
 
@@ -57,8 +58,8 @@ func TestSiteFilesHoldOnlyWhatTheAnalysisUses(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// page code (js/gearing.js only once tools.js imports it: part two of task 12b decides by the imports)
-	for _, name := range []string{"index.html", "site/js/gearing.js", "../go.mod", "js/gearing.js",
+	// page code
+	for _, name := range []string{"index.html", "site/js/gearing.js", "../go.mod", "js/app.js", "js/charts/speedRevs.js",
 		"js/setups/page.js", "js/setups/view3d.js", "js/app.js"} {
 		if _, err := fs.Stat(files, name); err == nil {
 			t.Errorf("%s is embedded", name)
@@ -159,13 +160,9 @@ func TestEveryImportOfTheEmbeddedModulesIsEmbedded(t *testing.T) {
 	}
 }
 
-// The embedded modules are exactly what the site's js/analysis/tools.js imports, through the app's entry module. Until
-// the submodule holds the site's tools.js, the modules the stand-in's imports and the analysis's modules of the
-// site's commit need (see the report of task 12b) are embedded, and this test only says so.
+// The embedded modules are exactly what the site's js/analysis/tools.js imports (the app's entry module imports only
+// tools.js).
 func TestTheEmbeddedModulesAreWhatToolsJSImports(t *testing.T) {
-	if _, err := os.Stat("site/js/analysis/tools.js"); err != nil {
-		t.Skip("the submodule has no js/analysis/tools.js yet: the second part of task 12b moves it and makes this test count")
-	}
 	want := closure(t, os.DirFS("site"), "js/analysis/tools.js")
 	var embedded []string
 	fs.WalkDir(siteFiles(), "js", func(name string, d fs.DirEntry, err error) error {
@@ -178,4 +175,32 @@ func TestTheEmbeddedModulesAreWhatToolsJSImports(t *testing.T) {
 	if !slices.Equal(embedded, want) {
 		t.Errorf("embedded %q\nwant     %q", embedded, want)
 	}
+}
+
+// The site's own tools.js loads in QuickJS from the embedded files (with i18n.js's top-level await taking the English
+// path, as there is no document), and lists its tools. The first load is timed.
+func TestTheSiteToolsLoadInQuickJS(t *testing.T) {
+	a, err := analysis.New(siteFiles(), analysis.Host{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	began := time.Now()
+	tools, err := a.Tools()
+	took := time.Since(began)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, x := range tools {
+		names = append(names, x.Name)
+	}
+	want := []string{"list_runs", "run_overview", "list_measurements", "measure", "series", "corners", "events", "unused_grip",
+		"compare_runs", "setup"}
+	slices.Sort(names)
+	slices.Sort(want)
+	if !slices.Equal(names, want) {
+		t.Errorf("tools: %v", names)
+	}
+	t.Logf("the first load of tools.js and its 40 modules, with the tools' list: %s", took)
 }
