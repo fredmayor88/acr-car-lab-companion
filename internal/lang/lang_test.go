@@ -117,3 +117,14 @@ func TestPick(t *testing.T) {
 		}
 	}
 }
+
+// In French an ordinary space never stands before : ; ? ! or just inside « and ». Every text of the
+// French set is checked (none holds a command, a path or an option line).
+func TestFrenchUsesNoBreakSpaces(t *testing.T) {
+	bad := regexp.MustCompile(`[ ][:;?!»]|«[ ]`)
+	each(t, func(code, field, en, text string) {
+		if code == "fr" && bad.MatchString(text) {
+			t.Errorf("fr %s has an ordinary space where U+00A0 belongs: %q", field, text)
+		}
+	})
+}

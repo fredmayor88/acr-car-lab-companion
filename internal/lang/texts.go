@@ -196,7 +196,7 @@ var french = Texts{
 	MinutesNotSaved:  "Impossible d'enregistrer le réglage : %s. Le programme garde %d minutes de conduite jusqu'à sa fermeture.",
 	RunsNotSaved:     "Impossible d'enregistrer le réglage : %s. Le programme utilise le nouveau dossier des passages jusqu'à sa fermeture.",
 	LanguageNotSaved: "Impossible d'enregistrer le réglage : %s. Le programme utilise la nouvelle langue jusqu'à sa fermeture.",
-	MCPNotSaved:      "Impossible d'enregistrer le réglage : %s. Rien n'a été modifié.",
+	MCPNotSaved:      "Impossible d'enregistrer le réglage : %s. Rien n'a été modifié.",
 	StartNotChanged:  "Impossible de changer le réglage du lancement au démarrage de Windows : %s.",
 	PickerNotOpened:  "Impossible d'ouvrir la fenêtre de choix du dossier : %s.",
 	RunsNotOpened:    "Impossible d'ouvrir le dossier des passages : %s.",
