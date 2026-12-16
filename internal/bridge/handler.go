@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -51,15 +52,37 @@ type TelemetrySource interface {
 	Records(dst []byte, id int, from, to int64, every int, graphics bool) ([]byte, bool)
 }
 
-// NewHandler serves the /v1/ API. Origin and Host are checked before anything else.
+// openAPIFile describes the addresses below; info.version is set to the app's version when it is served.
+//
+//go:embed openapi.json
+var openAPIFile []byte
+
+// OpenAPIPath is the address of the description: the one address that also answers a request without an Origin.
+const OpenAPIPath = "/openapi.json"
+
+// NewHandler serves the /v1/ API and its description. Origin and Host are checked before anything else.
 func NewHandler(cfg Config) http.Handler {
-	h := &handler{cfg: cfg}
+	h := &handler{cfg: cfg, openAPI: openAPIWithVersion(cfg.Version)}
 	return http.HandlerFunc(h.serve)
 }
 
 type handler struct {
-	cfg   Config
-	putMu sync.Mutex // makes the game check and the replace one unit
+	cfg     Config
+	putMu   sync.Mutex // makes the game check and the replace one unit
+	openAPI []byte     // openAPIFile with the app's version
+}
+
+// openAPIWithVersion is openAPIFile with info.version set to version.
+func openAPIWithVersion(version string) []byte {
+	var doc map[string]json.RawMessage
+	var info map[string]json.RawMessage
+	if json.Unmarshal(openAPIFile, &doc) != nil || json.Unmarshal(doc["info"], &info) != nil {
+		panic("bridge: openapi.json is not a JSON object with info") // its test keeps it one
+	}
+	info["version"], _ = json.Marshal(version)
+	doc["info"], _ = json.Marshal(info)
+	b, _ := json.Marshal(doc)
+	return b
 }
 
 func (h *handler) serve(w http.ResponseWriter, r *http.Request) {
@@ -141,15 +164,19 @@ func (h *handler) route(w http.ResponseWriter, r *http.Request) {
 	hd.Set("Cache-Control", "no-store")
 	hd.Set("Vary", "Origin")
 
-	if !h.hostAllowed(r.Host) || !h.originAllowed(r.Header.Get("Origin")) {
+	origin := r.Header.Get("Origin")
+	// the description holds nothing of the player: it also answers a request without an Origin
+	noOriginOK := origin == "" && r.URL.Path == OpenAPIPath
+	if !h.hostAllowed(r.Host) || !h.originAllowed(origin) && !noOriginOK {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
-	origin := r.Header.Get("Origin")
-	hd.Set("Access-Control-Allow-Origin", origin)
-	hd.Set("Access-Control-Expose-Headers", "ETag")
+	if origin != "" {
+		hd.Set("Access-Control-Allow-Origin", origin)
+		hd.Set("Access-Control-Expose-Headers", "ETag")
+	}
 
-	if r.Method == http.MethodOptions {
+	if r.Method == http.MethodOptions && origin != "" {
 		hd.Set("Access-Control-Allow-Methods", "GET, PUT")
 		hd.Set("Access-Control-Allow-Headers", "If-Match, Content-Type")
 		hd.Set("Access-Control-Allow-Private-Network", "true")
@@ -158,6 +185,14 @@ func (h *handler) route(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch r.URL.Path {
+	case OpenAPIPath:
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method-not-allowed"})
+			return
+		}
+		hd.Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write(h.openAPI)
 	case "/v1/status":
 		if r.Method != http.MethodGet {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method-not-allowed"})

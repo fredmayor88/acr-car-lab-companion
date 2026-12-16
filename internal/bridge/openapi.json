@@ -1,0 +1,431 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "ACR Setup Studio Companion",
+    "version": "set by the program when it serves this file",
+    "summary": "The local HTTP addresses of the companion app, for the page https://acr-setup-studio.fredmayor.me.",
+    "description": "The companion app answers only on this PC, on the first free port of 48620, 48621 and 48622.\n\nEvery request must have the Host 127.0.0.1:<port> or localhost:<port>, with the port the app listens on. Every request to an address under /v1/ must also have the Origin https://acr-setup-studio.fredmayor.me (started with --dev, the app also takes http://localhost and http://127.0.0.1 with any port). Any other request gets 403 with the error forbidden. Only /openapi.json, which holds nothing of the player, also answers a request without an Origin, such as one from a browser's address bar or curl; a request with any other Origin is refused there too.\n\nAn answer to a request with an allowed Origin has Access-Control-Allow-Origin set to that Origin and Access-Control-Expose-Headers: ETag. Every answer has Cache-Control: no-store and Vary: Origin. An OPTIONS request with an allowed Origin is a preflight on any address: 204 with Access-Control-Allow-Methods: GET, PUT, Access-Control-Allow-Headers: If-Match, Content-Type and Access-Control-Allow-Private-Network: true.\n\nEvery error answer is JSON with an error id. The ids each address can give are listed at its answers. 500 failed also has a reason, the text of the error. A method an address does not take gets 405 method-not-allowed; an unknown address gets 404 not-found.",
+    "license": {
+      "name": "AGPL-3.0",
+      "identifier": "AGPL-3.0-only"
+    }
+  },
+  "servers": [
+    {"url": "http://127.0.0.1:48620", "description": "The first port the app tries."},
+    {"url": "http://127.0.0.1:48621", "description": "When 48620 is taken."},
+    {"url": "http://127.0.0.1:48622", "description": "When 48620 and 48621 are taken."}
+  ],
+  "paths": {
+    "/openapi.json": {
+      "get": {
+        "summary": "This description",
+        "description": "Also answered without an Origin header. info.version is the app's version.",
+        "operationId": "getOpenAPI",
+        "parameters": [{"$ref": "#/components/parameters/OriginOptional"}],
+        "responses": {
+          "200": {
+            "description": "The OpenAPI description of the app's addresses.",
+            "content": {"application/json": {"schema": {"type": "object"}}}
+          },
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"}
+        }
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "summary": "The app, the game and the save file",
+        "operationId": "getStatus",
+        "parameters": [{"$ref": "#/components/parameters/Origin"}],
+        "responses": {
+          "200": {
+            "description": "The app's name and version, whether the game runs, the game's setups save file and the runs folder.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Status"}}}
+          },
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "500": {"$ref": "#/components/responses/Failed"}
+        }
+      }
+    },
+    "/v1/save": {
+      "get": {
+        "summary": "The game's setups save file",
+        "operationId": "getSave",
+        "parameters": [{"$ref": "#/components/parameters/Origin"}],
+        "responses": {
+          "200": {
+            "description": "The save file CarSetupsDataSaveSlot.sav as it is on disk.",
+            "headers": {"ETag": {"$ref": "#/components/headers/ETag"}},
+            "content": {"application/octet-stream": {"schema": {"type": "string", "contentMediaType": "application/octet-stream", "description": "The file's bytes: an Unreal Engine save game (it starts with GVAS) that holds CarSetupsSaveGameData."}}}
+          },
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "The game's save folder holds no setups save file.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorNoSave"}}}
+          },
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "500": {"$ref": "#/components/responses/Failed"}
+        }
+      },
+      "put": {
+        "summary": "Replace the game's setups save file",
+        "description": "Only while the game is closed, and only when the file on disk is still the one the page read (If-Match). The app first copies the file on disk into its backups folder.",
+        "operationId": "putSave",
+        "parameters": [
+          {"$ref": "#/components/parameters/Origin"},
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The ETag of the save file the page read, as GET /v1/save or /v1/status gave it.",
+            "schema": {"type": "string"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The whole new save file: at most 16 MB, starting with GVAS and holding CarSetupsSaveGameData.",
+          "content": {"application/octet-stream": {"schema": {"type": "string", "contentMediaType": "application/octet-stream"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "The file was replaced.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SaveWritten"}}}
+          },
+          "400": {
+            "description": "The body is not a setups save file, or is larger than 16 MB.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorNotASave"}}}
+          },
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "There is no save file to replace.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorNoSave"}}}
+          },
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "409": {
+            "description": "The save file changed since the page read it: If-Match is not its ETag.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorChanged"}}}
+          },
+          "423": {
+            "description": "The game runs. It would write its own setups over the file.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorGameRunning"}}}
+          },
+          "428": {
+            "description": "The request has no If-Match header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorNoIfMatch"}}}
+          },
+          "500": {"$ref": "#/components/responses/Failed"}
+        }
+      }
+    },
+    "/v1/telemetry": {
+      "get": {
+        "summary": "The driving kept in memory",
+        "description": "The stretches of driving the app keeps from the game's live data. 404 not-found when the app reads no live data.",
+        "operationId": "getTelemetry",
+        "parameters": [{"$ref": "#/components/parameters/Origin"}],
+        "responses": {
+          "200": {
+            "description": "The recorder's clock and its stretches, oldest first.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TelemetryIndex"}}}
+          },
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"}
+        }
+      }
+    },
+    "/v1/telemetry/records": {
+      "get": {
+        "summary": "The records of one stretch",
+        "description": "404 not-found when the app reads no live data.",
+        "operationId": "getTelemetryRecords",
+        "parameters": [
+          {"$ref": "#/components/parameters/Origin"},
+          {"name": "stretch", "in": "query", "required": true, "description": "The stretch's id, from GET /v1/telemetry.", "schema": {"type": "integer"}},
+          {"name": "from", "in": "query", "required": false, "description": "The first time to give, in µs on the recorder's clock. Without it: from the stretch's start.", "schema": {"type": "integer", "format": "int64"}},
+          {"name": "to", "in": "query", "required": false, "description": "The last time to give, in µs on the recorder's clock. Without it: to the stretch's end.", "schema": {"type": "integer", "format": "int64"}},
+          {"name": "every", "in": "query", "required": false, "description": "Give every n-th record only.", "schema": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 1}},
+          {"name": "graphics", "in": "query", "required": false, "description": "1: each record is followed by the graphics bytes kept with it.", "schema": {"type": "string", "enum": ["0", "1"], "default": "0"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "The records with from <= time <= to, in time order, with a Content-Length.",
+            "content": {"application/octet-stream": {"schema": {"type": "string", "contentMediaType": "application/octet-stream", "description": "Records one after the other, nothing between them. A record is recordBytes (808) bytes: the time in µs on the recorder's clock (int64, little-endian), then packetBytes (800) bytes of the game's physics page as the game wrote them. With graphics=1 each record is followed by graphicsBytes (42) bytes: the start of the game's graphics page, with the stage clock."}}}
+          },
+          "400": {
+            "description": "stretch is missing, or a parameter is not a whole number, or every is out of 1 to 1000, or graphics is not 0 or 1.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorBadRequest"}}}
+          },
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "not-found: the app reads no live data. no-stretch: no stretch has this id (it may have been dropped as newer driving came in).",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorNoStretch"}}}
+          },
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"}
+        }
+      }
+    },
+    "/v1/runs": {
+      "get": {
+        "summary": "The saved runs",
+        "description": "The run files (.acrdrive) directly in the runs folder. 404 not-found when the app has no runs folder.",
+        "operationId": "listRuns",
+        "parameters": [{"$ref": "#/components/parameters/Origin"}],
+        "responses": {
+          "200": {
+            "description": "The runs folder and its run files, newest first, then by name. A missing folder is an empty list.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RunList"}}}
+          },
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "500": {"$ref": "#/components/responses/Failed"}
+        }
+      }
+    },
+    "/v1/runs/file": {
+      "get": {
+        "summary": "One saved run",
+        "description": "404 not-found when the app has no runs folder.",
+        "operationId": "getRun",
+        "parameters": [
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/RunName"}
+        ],
+        "responses": {
+          "200": {
+            "description": "The run file as it is on disk, with a Content-Length.",
+            "content": {"application/octet-stream": {"schema": {"type": "string", "contentMediaType": "application/octet-stream", "description": "A run file (.acrdrive), as the page wrote it."}}}
+          },
+          "400": {
+            "description": "The name is not a legal run file name.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorBadName"}}}
+          },
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "not-found: the app has no runs folder. no-file: the folder has no file of this name.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorNoFile"}}}
+          },
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "500": {"$ref": "#/components/responses/Failed"}
+        }
+      },
+      "put": {
+        "summary": "Save a run",
+        "description": "Writes a new file and never replaces one: when the name is taken, the app uses \"<name> (2).acrdrive\", \"<name> (3).acrdrive\" and so on. 404 not-found when the app has no runs folder.",
+        "operationId": "putRun",
+        "parameters": [
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/RunName"}
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The run file, as the page makes it. At most 2 GB.",
+          "content": {"application/octet-stream": {"schema": {"type": "string", "contentMediaType": "application/octet-stream"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "The run was saved.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RunWritten"}}}
+          },
+          "400": {
+            "description": "The name is not a legal run file name.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorBadName"}}}
+          },
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "405": {"$ref": "#/components/responses/MethodNotAllowed"},
+          "413": {
+            "description": "The body is larger than the app writes.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorTooLarge"}}}
+          },
+          "500": {"$ref": "#/components/responses/Failed"}
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "Origin": {
+        "name": "Origin",
+        "in": "header",
+        "required": true,
+        "description": "https://acr-setup-studio.fredmayor.me; with --dev also http://localhost or http://127.0.0.1 with any port. A browser sets it.",
+        "schema": {"type": "string"}
+      },
+      "OriginOptional": {
+        "name": "Origin",
+        "in": "header",
+        "required": false,
+        "description": "None, or one of the Origins the /v1/ addresses take.",
+        "schema": {"type": "string"}
+      },
+      "RunName": {
+        "name": "name",
+        "in": "query",
+        "required": true,
+        "description": "The run file's name, without a folder: ending in .acrdrive, at most 200 characters, none of < > : \" / \\ | ? * or control characters, not ending in a space or a dot before .acrdrive, and not a Windows device name such as CON or COM1.",
+        "schema": {"type": "string"}
+      }
+    },
+    "headers": {
+      "ETag": {
+        "description": "The SHA-256 of the file's bytes in hexadecimal, in double quotes. PUT /v1/save takes it as If-Match.",
+        "schema": {"type": "string"}
+      }
+    },
+    "responses": {
+      "Forbidden": {
+        "description": "The Host or the Origin is not allowed. The answer has no Access-Control-Allow-Origin header.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorForbidden"}}}
+      },
+      "MethodNotAllowed": {
+        "description": "The address does not take this method.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorMethodNotAllowed"}}}
+      },
+      "NotFound": {
+        "description": "The app does not have this part: no live data, or no runs folder.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorNotFound"}}}
+      },
+      "Failed": {
+        "description": "Something failed on the PC, for example the game check or reading a file.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorFailed"}}}
+      }
+    },
+    "schemas": {
+      "Status": {
+        "type": "object",
+        "required": ["name", "version", "protocol", "game", "save"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "const": "acr-setup-studio-companion"},
+          "version": {"type": "string", "description": "The app's version."},
+          "protocol": {"type": "integer", "const": 1, "description": "The version of these addresses."},
+          "game": {
+            "type": "object",
+            "required": ["running"],
+            "additionalProperties": false,
+            "properties": {"running": {"type": "boolean"}}
+          },
+          "save": {
+            "type": "object",
+            "required": ["found"],
+            "additionalProperties": false,
+            "description": "Without the file only found (false).",
+            "properties": {
+              "found": {"type": "boolean"},
+              "etag": {"type": "string", "description": "As the ETag header of GET /v1/save."},
+              "size": {"type": "integer", "description": "In bytes."},
+              "modified": {"type": "string", "format": "date-time", "description": "UTC, to the second."}
+            }
+          },
+          "runs": {
+            "type": "object",
+            "required": ["dir"],
+            "additionalProperties": false,
+            "description": "Missing when the app has no runs folder.",
+            "properties": {"dir": {"type": "string", "description": "The runs folder's path."}}
+          }
+        }
+      },
+      "SaveWritten": {
+        "type": "object",
+        "required": ["etag", "backup"],
+        "additionalProperties": false,
+        "properties": {
+          "etag": {"type": "string", "description": "The ETag of the new file."},
+          "backup": {"type": "string", "description": "The path of the copy of the old file in the backups folder."}
+        }
+      },
+      "TelemetryIndex": {
+        "type": "object",
+        "required": ["now", "recordBytes", "packetBytes", "graphicsBytes", "keepSeconds", "recording", "stretches"],
+        "additionalProperties": false,
+        "properties": {
+          "now": {"type": "integer", "format": "int64", "description": "The recorder's clock now, in µs."},
+          "recordBytes": {"type": "integer", "const": 808},
+          "packetBytes": {"type": "integer", "const": 800},
+          "graphicsBytes": {"type": "integer", "const": 42},
+          "keepSeconds": {"type": "integer", "description": "How much driving the app keeps now, in seconds."},
+          "recording": {"type": "boolean", "description": "Whether a record was kept in the last second."},
+          "stretches": {"type": "array", "items": {"$ref": "#/components/schemas/Stretch"}}
+        }
+      },
+      "Stretch": {
+        "type": "object",
+        "required": ["id", "firstTime", "lastTime", "records", "startedAt", "static"],
+        "additionalProperties": false,
+        "description": "Driving without a pause.",
+        "properties": {
+          "id": {"type": "integer"},
+          "firstTime": {"type": "integer", "format": "int64", "description": "The time of its first record, in µs on the recorder's clock."},
+          "lastTime": {"type": "integer", "format": "int64", "description": "The time of its last record."},
+          "records": {"type": "integer"},
+          "startedAt": {"type": "string", "format": "date-time", "description": "The wall clock of its first record, UTC."},
+          "static": {"type": "string", "contentEncoding": "base64", "description": "The first 200 bytes of the game's static page (the car and the track), in base64. The player's name, which comes after them, is not kept."}
+        }
+      },
+      "RunList": {
+        "type": "object",
+        "required": ["dir", "files"],
+        "additionalProperties": false,
+        "properties": {
+          "dir": {"type": "string", "description": "The runs folder's path."},
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "size", "modified"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {"type": "string"},
+                "size": {"type": "integer", "description": "In bytes."},
+                "modified": {"type": "string", "format": "date-time", "description": "UTC, to the second."}
+              }
+            }
+          }
+        }
+      },
+      "RunWritten": {
+        "type": "object",
+        "required": ["name", "path"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "description": "The name the file was saved under."},
+          "path": {"type": "string", "description": "The file's path."}
+        }
+      },
+      "ErrorForbidden": {"$ref": "#/components/schemas/Error", "properties": {"error": {"const": "forbidden"}}},
+      "ErrorMethodNotAllowed": {"$ref": "#/components/schemas/Error", "properties": {"error": {"const": "method-not-allowed"}}},
+      "ErrorNotFound": {"$ref": "#/components/schemas/Error", "properties": {"error": {"const": "not-found"}}},
+      "ErrorFailed": {
+        "type": "object",
+        "required": ["error", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "error": {"type": "string", "const": "failed"},
+          "reason": {"type": "string", "description": "The error's text. It can hold a path on the PC."}
+        }
+      },
+      "ErrorNoSave": {"$ref": "#/components/schemas/Error", "properties": {"error": {"const": "no-save"}}},
+      "ErrorNotASave": {"$ref": "#/components/schemas/Error", "properties": {"error": {"const": "not-a-setups-save"}}},
+      "ErrorChanged": {"$ref": "#/components/schemas/Error", "properties": {"error": {"const": "changed"}}},
+      "ErrorGameRunning": {"$ref": "#/components/schemas/Error", "properties": {"error": {"const": "game-running"}}},
+      "ErrorNoIfMatch": {"$ref": "#/components/schemas/Error", "properties": {"error": {"const": "no-if-match"}}},
+      "ErrorBadRequest": {"$ref": "#/components/schemas/Error", "properties": {"error": {"const": "bad-request"}}},
+      "ErrorNoStretch": {"$ref": "#/components/schemas/Error", "properties": {"error": {"enum": ["not-found", "no-stretch"]}}},
+      "ErrorBadName": {"$ref": "#/components/schemas/Error", "properties": {"error": {"const": "bad-name"}}},
+      "ErrorNoFile": {"$ref": "#/components/schemas/Error", "properties": {"error": {"enum": ["not-found", "no-file"]}}},
+      "ErrorTooLarge": {"$ref": "#/components/schemas/Error", "properties": {"error": {"const": "too-large"}}},
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "additionalProperties": false,
+        "properties": {
+          "error": {"type": "string", "description": "The error's id."}
+        }
+      }
+    }
+  }
+}
