@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
+	"time"
 	"unicode/utf8"
 
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/bridge"
@@ -168,31 +170,76 @@ func (a *Analysis) hostSetups(args []json.RawMessage) (any, error) {
 	return data.Setups, nil
 }
 
-// saveBytes is the game's setups save file, read as the bridge finds it but opened for reading only and shared, so
-// the game can write or replace it meanwhile. nil when there is none, or it cannot be read, or is no setups save.
+// keptSave is the save file as it was last read: its time and size, and its bytes (nil when it was no setups save).
+type keptSave struct {
+	known    bool
+	modified time.Time
+	size     int64
+	bytes    []byte
+}
+
+// saveBytes is the game's setups save file, found as the bridge finds it, or nil when there is none, it cannot be
+// read, or it is no setups save (bridge.CheckSave, which also limits its size).
+//
+// The file is opened only when its time or size differs from the last read (os.Stat opens no handle); otherwise the
+// bytes kept from that read are given. When it is read, it is opened for reading only and shared for reading, writing
+// and deleting (openShared), and closed as soon as it is read: a few milliseconds. While it is open, a writer that
+// shares reading can write it, and it can be renamed away or deleted. For those milliseconds two things fail: renaming
+// another file over it (Windows refuses that while any handle is open, shared or not; the companion's own save tries
+// again for a moment, internal/renameover) and opening it without sharing reading. How the game saves the file is not
+// known, so it is opened as rarely as possible.
 func (a *Analysis) saveBytes() []byte {
 	if a.host.SaveFile == "" {
 		return nil
 	}
-	f, err := openShared(a.host.SaveFile)
-	if errors.Is(err, fs.ErrNotExist) {
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
+	st, err := os.Stat(a.host.SaveFile)
+	if err != nil || !st.Mode().IsRegular() {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			a.logf("analysis: the save file could not be read: %s", mcp.LogText(err))
+		}
+		a.save = keptSave{}
 		return nil
+	}
+	if a.save.known && a.save.modified.Equal(st.ModTime()) && a.save.size == st.Size() {
+		return a.save.bytes
+	}
+	a.save = keptSave{}
+	b, ok := a.readSave(st.Size())
+	if ok {
+		// the time and size from before the read: a change while it was read makes the next question read it again
+		a.save = keptSave{known: true, modified: st.ModTime(), size: st.Size(), bytes: b}
+	}
+	return b
+}
+
+// readSave reads the save file, of size bytes by os.Stat, once; ok is false when it could not be read (then it is
+// read again next time). A file larger than a setups save can be is not opened.
+func (a *Analysis) readSave(size int64) (b []byte, ok bool) {
+	if size > bridge.MaxSaveBytes {
+		a.logf("analysis: the save file is larger than %d bytes (%d bytes)", bridge.MaxSaveBytes, size)
+		return nil, true
+	}
+	f, err := a.open(a.host.SaveFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false
 	}
 	if err != nil {
 		a.logf("analysis: the save file could not be opened: %s", mcp.LogText(err))
-		return nil
+		return nil, false
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, bridge.MaxSaveBytes+1))
+	b, err = io.ReadAll(io.LimitReader(f, bridge.MaxSaveBytes+1))
 	if err != nil {
 		a.logf("analysis: the save file could not be read: %s", mcp.LogText(err))
-		return nil
+		return nil, false
 	}
 	if err := bridge.CheckSave(b); err != nil {
 		a.logf("analysis: the save file is no setups save, or larger than %d bytes (%d bytes)", bridge.MaxSaveBytes, len(b))
-		return nil
+		return nil, true
 	}
-	return b
+	return b, true
 }
 
 // hostLog: host.log(text) writes a line to the log, without any path, and at most maxLogText bytes of it.

@@ -268,6 +268,7 @@ type refused struct {
 
 func TestThroughTheServer(t *testing.T) {
 	w := newWorld(t, nil)
+	runsDir := w.runsDir.Load().(string) // the folder that held the runs; the test empties the setting later
 
 	// the list, from the stand-in's TOOLS
 	var list struct {
@@ -430,7 +431,7 @@ func TestThroughTheServer(t *testing.T) {
 	if strings.Contains(all, "Somebody") || strings.Contains(all, `C:\`) {
 		t.Errorf("a path reached the output or the log:\n%s", all)
 	}
-	noPrivateText(t, all, w.runsDir.Load().(string), filepath.Dir(w.save))
+	noPrivateText(t, all, runsDir, filepath.Dir(w.save))
 }
 
 // noPrivateText fails when text holds a folder's name (any part of the temporary folders) or the user's name.
@@ -612,9 +613,9 @@ func TestTheSaveFileIsOpenedSharedForReadingOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	// while it is open, the game can write it, rename it and delete it (os.Open would refuse the last two). Replacing it
-	// by renaming another file over it is refused by Windows while any handle is open, shared or not: the file is open
-	// only while it is read.
+	// While it is open, a writer that shares reading can write it (os.WriteFile shares reading and writing), and it can
+	// be renamed away and deleted (os.Open would refuse those two). For the milliseconds of a read, renaming another file
+	// over it and opening it without sharing fail (open_windows_test.go). How the game saves it is not known.
 	if err := os.WriteFile(p, append([]byte{}, fakeSave...), 0o644); err != nil {
 		t.Errorf("writing while it is open: %v", err)
 	}
@@ -658,6 +659,61 @@ func TestSaveBytes(t *testing.T) {
 	if b := a.saveBytes(); b != nil {
 		t.Errorf("a folder: %d bytes", len(b))
 	}
+}
+
+// The save file is opened only when its time or size changed since it was last read: a writer that opens it without
+// sharing would fail while it is read.
+func TestTheSaveIsReadOnlyWhenItChanged(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "CarSetupsDataSaveSlot.sav")
+	a, err := New(standIn(), Host{SaveFile: p}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	var opened int
+	a.open = func(name string) (*os.File, error) { opened++; return openShared(name) }
+	at := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	write := func(b []byte, mod time.Time) {
+		t.Helper()
+		if err := os.WriteFile(p, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(what string, want []byte, wantOpened int) {
+		t.Helper()
+		if got := a.saveBytes(); string(got) != string(want) || (got == nil) != (want == nil) {
+			t.Errorf("%s: got %q, want %q", what, got, want)
+		}
+		if opened != wantOpened {
+			t.Errorf("%s: opened %d times, want %d", what, opened, wantOpened)
+		}
+	}
+	check("missing", nil, 0)
+	write(fakeSave, at)
+	check("there", fakeSave, 1)
+	check("again", fakeSave, 1)
+	check("and again", fakeSave, 1)
+	other := append([]byte{}, fakeSave...)
+	other[5] = 'x'
+	write(other, at.Add(time.Second)) // same size, newer
+	check("same size, another time", other, 2)
+	check("same size, another time, again", other, 2)
+	longer := append(append([]byte{}, fakeSave...), 'y')
+	write(longer, at.Add(time.Second)) // same time, another size
+	check("another size", longer, 3)
+	write([]byte("not a save"), at.Add(2*time.Second))
+	check("no setups save", nil, 4)
+	check("no setups save, again", nil, 4)
+	write(append(append([]byte{}, fakeSave...), make([]byte, 16<<20)...), at.Add(3*time.Second))
+	check("too large: not opened", nil, 4)
+	os.Remove(p)
+	check("removed", nil, 4)
+	write(fakeSave, at) // back with the time and size it had at first
+	check("back", fakeSave, 5)
 }
 
 func TestCars(t *testing.T) {

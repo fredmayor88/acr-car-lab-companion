@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -59,6 +60,10 @@ type Analysis struct {
 
 	folder atomic.Pointer[runs.Folder] // the runs folder of the question being answered; nil: none
 
+	open   func(string) (*os.File, error) // opens the save file: openShared; tests count the openings
+	saveMu sync.Mutex                     // guards save
+	save   keptSave                       // the save file as it was last read
+
 	testHosts map[string]jsengine.HostFunc // more host functions, for tests
 }
 
@@ -88,6 +93,7 @@ func New(files fs.FS, h Host, logf func(string, ...any)) (*Analysis, error) {
 		logf:  logf,
 		cars:  cars,
 		turn:  make(chan struct{}, 1),
+		open:  openShared,
 	}, nil
 }
 
