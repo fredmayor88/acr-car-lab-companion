@@ -24,7 +24,7 @@
 ## Unused grip
 
 - A place: 0.5 s or more above 30 km/h, the throttle under 95 %, both axles' slide share under 0.30 and each axle on the road, up to the stage's finish.
-- A place outside every corner where the path is straight all through it (a radius over 1000 m) is in `onStraights`; every other place is in `inCorners`. One there with `corner` null lies in no listed corner, often a gentle bend.
+- A place outside every corner where the path is straight all through it (a radius over 1000 m) is in `onStraights`; every other place is in `inCorners`. One there with `corner` null lies in no listed corner, such as a gentle bend.
 - On a straight with the brake off, the tyres stay far from their limit even at full throttle, so what is left there is throttle, not grip. `sidewaysG` is the place's median sideways acceleration: where it is small, the tyres do little sideways work, and what is left is mostly throttle, as on a straight.
 - With `pedals` "brake", the grip left is unused braking grip.
 - A crest, a jump or rough ground, a narrow road, the next corner or waiting for the car to turn are also reasons for unused grip. Look at the pedals, the steering, the road (`road.crest`) and the corner at each place before you name a cause.
