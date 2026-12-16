@@ -831,3 +831,101 @@ func TestASaveReadRightAfterItsTimeIsReadAgain(t *testing.T) {
 		}
 	}
 }
+
+// After idleAfter without a question, and none answered, the engine is closed (its memory goes back); the next
+// question starts a new one, also one that arrives while it is being closed.
+func TestTheEngineIsClosedWhenIdle(t *testing.T) {
+	lg := newLogs()
+	var during chan string // set: the answer to a question asked while the engine is being closed
+	var hooked atomic.Bool
+	var a *Analysis
+	ctx, cancel := context.WithTimeout(context.Background(), guard)
+	defer cancel()
+	ask := func() (string, error) {
+		r, err := a.Answer(ctx, "count", json.RawMessage(`{}`))
+		return string(r), err
+	}
+	logf := func(format string, args ...any) {
+		lg.Logf(format, args...)
+		if strings.Contains(format, "without a question") && during != nil && hooked.CompareAndSwap(false, true) {
+			go func() { s, _ := ask(); during <- s }()
+			time.Sleep(50 * time.Millisecond) // the question waits for the turn, which the closing holds
+		}
+	}
+	a, err := New(standIn(), Host{}, logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	var clock atomic.Int64
+	start := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	a.now = func() time.Time { return start.Add(time.Duration(clock.Load())) }
+	a.idleAfter = 20 * time.Millisecond
+	engine := func() *jsengine.Engine { a.mu.Lock(); defer a.mu.Unlock(); return a.eng }
+	want := func(what, wantAnswer string) {
+		t.Helper()
+		if got, err := ask(); err != nil || got != wantAnswer {
+			t.Fatalf("%s: %s %v, want %s", what, got, err, wantAnswer)
+		}
+	}
+	idleLines := func() int { return strings.Count(lg.all(), "without a question") }
+
+	want("the first question", `{"calls":1}`)
+	time.Sleep(100 * time.Millisecond) // the timer runs out again and again; the clock stands
+	want("the clock stood", `{"calls":2}`)
+
+	// a question that runs past the time holds the turn: nothing is closed under it, and its end starts the time again
+	if err := a.begin(ctx); err != nil {
+		t.Fatal(err)
+	}
+	clock.Add(int64(time.Hour))
+	time.Sleep(100 * time.Millisecond)
+	if engine() == nil {
+		t.Fatal("closed while a question was answered")
+	}
+	a.end()
+	time.Sleep(100 * time.Millisecond)
+	want("the time starts at a question's end", `{"calls":3}`)
+	if n := idleLines(); n != 0 {
+		t.Fatalf("%d closings logged", n)
+	}
+
+	// idle: closed, with one log line
+	clock.Add(int64(19 * time.Millisecond))
+	time.Sleep(100 * time.Millisecond)
+	if engine() == nil {
+		t.Fatal("closed before the time")
+	}
+	clock.Add(int64(time.Millisecond))
+	lg.waitFor(t, "without a question")
+	if engine() != nil {
+		t.Fatal("the engine is still there")
+	}
+	if n := idleLines(); n != 1 {
+		t.Fatalf("%d closings logged", n)
+	}
+	want("a new engine", `{"calls":1}`)
+
+	// a question that arrives while the engine is being closed is answered by the new one
+	during = make(chan string, 1)
+	clock.Add(int64(time.Hour))
+	select {
+	case got := <-during:
+		if got != `{"calls":1}` {
+			t.Errorf("the question asked while closing: %s", got)
+		}
+	case <-time.After(guard):
+		t.Fatal("no answer to the question asked while closing")
+	}
+	if n := idleLines(); n != 2 {
+		t.Errorf("%d closings logged", n)
+	}
+
+	// after Close nothing more is closed or logged
+	a.Close()
+	clock.Add(int64(time.Hour))
+	time.Sleep(100 * time.Millisecond)
+	if n := idleLines(); n != 2 {
+		t.Errorf("after Close: %d closings logged", n)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -55,14 +56,20 @@ type Analysis struct {
 
 	turn chan struct{} // held while a question is answered
 
-	mu     sync.Mutex // guards eng and closed
+	mu     sync.Mutex // guards eng, closed, last and idle
 	eng    *jsengine.Engine
 	closed bool
+
+	// After idleAfter without a question the engine is closed, so its memory (the runs it keeps open, hundreds of MB
+	// for long runs) goes back; the next question starts a new one.
+	idleAfter time.Duration
+	last      time.Time   // when the last question ended, by now
+	idle      *time.Timer // runs closeIfIdle
 
 	folder atomic.Pointer[runs.Folder] // the runs folder of the question being answered; nil: none
 
 	open   func(string) (*os.File, error) // opens the save file: openShared; tests count the openings
-	now    func() time.Time               // the clock, for the moment the save file is read
+	now    func() time.Time               // the clock: the moment the save file is read, the end of a question
 	saveMu sync.Mutex                     // guards save
 	save   keptSave                       // the save file as it was last read
 
@@ -89,16 +96,20 @@ func New(files fs.FS, h Host, logf func(string, ...any)) (*Analysis, error) {
 		return nil, err
 	}
 	return &Analysis{
-		files: layers{entryFS, files},
-		site:  files,
-		host:  h,
-		logf:  logf,
-		cars:  cars,
-		turn:  make(chan struct{}, 1),
-		open:  openShared,
-		now:   time.Now,
+		files:     layers{entryFS, files},
+		site:      files,
+		host:      h,
+		logf:      logf,
+		cars:      cars,
+		turn:      make(chan struct{}, 1),
+		open:      openShared,
+		now:       time.Now,
+		idleAfter: closeIdleAfter,
 	}, nil
 }
+
+// closeIdleAfter is how long the engine stays without a question before it is closed.
+const closeIdleAfter = 10 * time.Minute
 
 // layers serves each name from the first of its file systems that has it.
 type layers []fs.FS
@@ -164,7 +175,7 @@ func (a *Analysis) call(ctx context.Context, e *jsengine.Engine, fn string, args
 	return r, err
 }
 
-// drop forgets e, which closed itself: the next question gets a new engine.
+// drop forgets e, which closed itself or stayed idle, and closes it: the next question gets a new engine.
 func (a *Analysis) drop(e *jsengine.Engine) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -184,7 +195,48 @@ func (a *Analysis) begin(ctx context.Context) error {
 	}
 }
 
-func (a *Analysis) end() { <-a.turn }
+// end gives the turn back; from then on the engine is closed after idleAfter without a question.
+func (a *Analysis) end() {
+	a.mu.Lock()
+	a.last = a.now()
+	if !a.closed {
+		if a.idle == nil {
+			a.idle = time.AfterFunc(a.idleAfter, a.closeIfIdle)
+		} else {
+			a.idle.Reset(a.idleAfter)
+		}
+	}
+	a.mu.Unlock()
+	<-a.turn
+}
+
+// closeIfIdle closes the engine when no question came for idleAfter by the clock and none is answered. It holds the
+// turn while it closes, so a question that arrives meanwhile waits and then starts a new engine.
+func (a *Analysis) closeIfIdle() {
+	select {
+	case a.turn <- struct{}{}:
+	default:
+		return // a question is answered: its end sets the time again
+	}
+	defer func() { <-a.turn }()
+	a.mu.Lock()
+	e, idle := a.eng, a.now().Sub(a.last)
+	if a.closed || e == nil {
+		a.mu.Unlock()
+		return
+	}
+	if idle < a.idleAfter {
+		a.idle.Reset(a.idleAfter - idle)
+		a.mu.Unlock()
+		return
+	}
+	a.mu.Unlock()
+	a.drop(e)
+	// The engine's own memory goes back as it closes; what the Go side held for it (tens of MB after a long run) would
+	// stay until a collection, which nothing triggers while no question comes, and go back to Windows slowly after it.
+	debug.FreeOSMemory()
+	a.logf("analysis: the engine was closed after %s without a question; the next question starts a new one", a.idleAfter)
+}
 
 // Tools gives the site's tools. The first call starts the engine and loads the site's analysis.
 func (a *Analysis) Tools() ([]mcp.Tool, error) {
@@ -288,6 +340,9 @@ func (a *Analysis) Close() error {
 	a.mu.Lock()
 	e := a.eng
 	a.eng, a.closed = nil, true
+	if a.idle != nil {
+		a.idle.Stop()
+	}
 	a.mu.Unlock()
 	if e != nil {
 		return e.Close()
