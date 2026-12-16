@@ -129,7 +129,15 @@ To report a problem: right-click the icon next to the clock, choose **Copy recen
 
 ## Build from source
 
-You need Go 1.27.4 or newer, on Windows.
+You need Go 1.27.4 or newer, on Windows, and git.
+
+The program includes some files of the website, which is in the folder `site` as a git submodule. Clone with the submodule:
+
+```
+git clone --recurse-submodules https://github.com/fredmayor88/acr-setup-studio-companion.git
+```
+
+In a copy cloned without it, run `git submodule update --init` once. After a `git pull` that moves the submodule, run it again.
 
 ```
 go build -ldflags "-H=windowsgui -s -w" -o acr-setup-studio-companion.exe .

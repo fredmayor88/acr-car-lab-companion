@@ -1,0 +1,632 @@
+package jsengine
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"modernc.org/quickjs"
+)
+
+// the site's files, from the submodule
+var siteDir = filepath.Join("..", "..", "site")
+
+func siteFiles(t *testing.T) fs.FS {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(siteDir, "js", "setups", "runfile.js")); err != nil {
+		t.Fatalf("the site is not checked out (git submodule update --init): %v", err)
+	}
+	return os.DirFS(siteDir)
+}
+
+// opened records the names the engine opened, to show that a refused name is never opened
+type opened struct {
+	fs.FS
+	mu    sync.Mutex
+	names []string
+}
+
+func (o *opened) Open(name string) (fs.File, error) {
+	o.mu.Lock()
+	o.names = append(o.names, name)
+	o.mu.Unlock()
+	return o.FS.Open(name)
+}
+
+// overlay serves test/ from testdata and every other name from the site
+type overlay struct{ test, site fs.FS }
+
+func (o overlay) Open(name string) (fs.File, error) {
+	if strings.HasPrefix(name, "test/") {
+		return o.test.Open(name)
+	}
+	return o.site.Open(name)
+}
+
+func start(t *testing.T, files fs.FS) *Engine {
+	t.Helper()
+	e, err := New(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { e.Close() })
+	return e
+}
+
+func load(t *testing.T, e *Engine, name, module string) {
+	t.Helper()
+	if err := e.Load(name, module); err != nil {
+		t.Fatalf("Load %s: %v", module, err)
+	}
+}
+
+func testEngine(t *testing.T) *Engine {
+	e := start(t, os.DirFS("testdata"))
+	load(t, e, "v", "js/values.js")
+	return e
+}
+
+func within(t *testing.T, d time.Duration) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func call(t *testing.T, e *Engine, fn string, args ...any) json.RawMessage {
+	t.Helper()
+	r, err := e.Call(within(t, 20*time.Second), "v", fn, args...)
+	if err != nil {
+		t.Fatalf("%s: %v", fn, err)
+	}
+	return r
+}
+
+// sameJSON reports whether a and b are the same JSON value
+func sameJSON(t *testing.T, a, b []byte) bool {
+	t.Helper()
+	var x, y any
+	if err := json.Unmarshal(a, &x); err != nil {
+		t.Fatalf("%s: %v", a, err)
+	}
+	if err := json.Unmarshal(b, &y); err != nil {
+		t.Fatalf("%s: %v", b, err)
+	}
+	return reflect.DeepEqual(x, y)
+}
+
+func TestValuesGoInAndComeOut(t *testing.T) {
+	e := testEngine(t)
+	for _, v := range []any{
+		42, -1.5, 1e300, 0, true, false, nil,
+		"héllo ñandú ü 日本 𝄞 \"quoted\" \\ \n tab\t",
+		"",
+		map[string]any{"a": []any{1, map[string]any{"b": nil, "c": "ü"}}, "d": map[string]any{}},
+		[]any{},
+		json.RawMessage(`{"raw":[1,2,{"x":null}],"s":"日本"}`),
+	} {
+		want, _ := json.Marshal(v)
+		got := call(t, e, "echo", v)
+		if !sameJSON(t, got, want) {
+			t.Errorf("echo %s: got %s", want, got)
+		}
+	}
+	if got := call(t, e, "echo", 1, "two", nil); !sameJSON(t, got, []byte(`[1,"two",null]`)) {
+		t.Errorf("three arguments: %s", got)
+	}
+	if got := call(t, e, "nothing"); string(got) != "null" {
+		t.Errorf("undefined: %s", got)
+	}
+	// a module that imports another one beside it
+	if got := call(t, e, "double", 21); string(got) != "42" {
+		t.Errorf("double: %s", got)
+	}
+}
+
+func TestAnExceptionBecomesAnError(t *testing.T) {
+	e := testEngine(t)
+	ctx := within(t, 20*time.Second)
+	check := func(fn string, name, message, code string) {
+		t.Helper()
+		_, err := e.Call(ctx, "v", fn, "E42")
+		var je *Error
+		if !errors.As(err, &je) {
+			t.Fatalf("%s: %T %v", fn, err, err)
+		}
+		if je.Name != name || je.Message != message || je.Code != code {
+			t.Errorf("%s: %+v", fn, je)
+		}
+	}
+	check("fail", "RangeError", "failed with E42", "E42")
+	check("failCoded", "CodedError", "too short", "not-a-run")
+	check("failPlain", "Error", "just text", "")
+	check("cyclic", "TypeError", "circular reference", "")
+	check("big", "TypeError", "Do not know how to serialize a BigInt", "")
+
+	if _, err := e.Call(ctx, "v", "nope"); err == nil || !strings.Contains(err.Error(), "nope") {
+		t.Errorf("unknown function: %v", err)
+	}
+	if _, err := e.Call(ctx, "nothing loaded", "echo"); err == nil || !strings.Contains(err.Error(), "nothing loaded") {
+		t.Errorf("unknown module: %v", err)
+	}
+	if _, err := e.Call(ctx, "v", "echo", func() {}); err == nil {
+		t.Error("an argument JSON cannot hold was taken")
+	}
+	// the engine still works
+	if got := call(t, e, "double", 2); string(got) != "4" {
+		t.Errorf("after the errors: %s", got)
+	}
+}
+
+func everyByte(n int) Bytes {
+	b := make(Bytes, n)
+	for i := range b {
+		b[i] = byte(i*7 + i>>8 + i>>16)
+	}
+	return b
+}
+
+func checkBytesInfo(t *testing.T, got json.RawMessage, want []byte) {
+	t.Helper()
+	var info struct {
+		Uint8, Own bool
+		Length     int
+		Base64     string
+	}
+	if err := json.Unmarshal(got, &info); err != nil {
+		t.Fatal(err)
+	}
+	if !info.Uint8 || !info.Own || info.Length != len(want) {
+		t.Fatalf("got %+v for %d bytes", info, len(want))
+	}
+	b, err := base64.StdEncoding.DecodeString(info.Base64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b, want) {
+		t.Fatal("the bytes changed on the way")
+	}
+}
+
+func TestBytesArriveUnchanged(t *testing.T) {
+	e := testEngine(t)
+	mb := everyByte(1 << 20)
+	seen := map[byte]bool{}
+	for _, c := range mb {
+		seen[c] = true
+	}
+	if len(seen) != 256 {
+		t.Fatalf("the test bytes hold %d byte values", len(seen))
+	}
+	checkBytesInfo(t, call(t, e, "bytesInfo", mb), mb)
+	checkBytesInfo(t, call(t, e, "bytesInfo", Bytes{}), nil)
+
+	// in many pieces, the last one shorter
+	defer func(p int) { pieceBytes = p }(pieceBytes)
+	pieceBytes = 3 * 1001
+	checkBytesInfo(t, call(t, e, "bytesInfo", mb), mb)
+	odd := everyByte(3*1001*5 + 2)
+	checkBytesInfo(t, call(t, e, "bytesInfo", odd), odd)
+
+	// bytes among other arguments
+	if got := call(t, e, "bytesPair", Bytes{1, 2, 3}, "x", Bytes{9, 8}); string(got) != `[3,"x",2,1,8]` {
+		t.Errorf("bytesPair: %s", got)
+	}
+}
+
+func TestHostFunctions(t *testing.T) {
+	e := testEngine(t)
+	mb := everyByte(1 << 20)
+	var gotArgs []json.RawMessage
+	hosts := map[string]func([]json.RawMessage) (any, error){
+		"text":  func([]json.RawMessage) (any, error) { return "héllo 日本", nil },
+		"value": func([]json.RawMessage) (any, error) { return map[string]any{"a": []int{1, 2}, "b": nil}, nil },
+		"raw":   func([]json.RawMessage) (any, error) { return json.RawMessage(`{"raw":true}`), nil },
+		"none":  func([]json.RawMessage) (any, error) { return nil, nil },
+		"bytes": func([]json.RawMessage) (any, error) { return mb, nil },
+		"args": func(a []json.RawMessage) (any, error) {
+			gotArgs = a
+			return len(a), nil
+		},
+		"fails": func([]json.RawMessage) (any, error) {
+			return nil, &Error{Name: "HostError", Message: "no such run", Code: "no-run"}
+		},
+		"failsPlain": func([]json.RawMessage) (any, error) { return nil, errors.New("the disk said no") },
+		"failsUnnamed": func([]json.RawMessage) (any, error) {
+			return nil, fmt.Errorf("wrapped: %w", &Error{Message: "no name", Code: "c"})
+		},
+		"panics": func([]json.RawMessage) (any, error) { panic("host bug") },
+	}
+	for name, f := range hosts {
+		if err := e.Host(name, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]string{
+		"text":  `{"value":"héllo 日本"}`,
+		"value": `{"value":{"a":[1,2],"b":null}}`,
+		"raw":   `{"value":{"raw":true}}`,
+		"none":  `{"value":null}`,
+	} {
+		if got := call(t, e, "useHost", name); !sameJSON(t, got, []byte(want)) {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	var r struct{ Bytes json.RawMessage }
+	if err := json.Unmarshal(call(t, e, "useHost", "bytes"), &r); err != nil {
+		t.Fatal(err)
+	}
+	checkBytesInfo(t, r.Bytes, mb)
+
+	if got := call(t, e, "useHost", "args", 1, "ü", nil, map[string]any{"x": []any{true}}); string(got) != `{"value":4}` {
+		t.Errorf("args: %s", got)
+	}
+	want := []string{`1`, `"ü"`, `null`, `{"x":[true]}`}
+	if len(gotArgs) != len(want) {
+		t.Fatalf("args: %s", gotArgs)
+	}
+	for i := range want {
+		if !sameJSON(t, gotArgs[i], []byte(want[i])) {
+			t.Errorf("arg %d: %s", i, gotArgs[i])
+		}
+	}
+
+	for name, want := range map[string]string{
+		"fails":        `{"name":"HostError","message":"no such run","code":"no-run","isError":true}`,
+		"failsPlain":   `{"name":"Error","message":"the disk said no","code":null,"isError":true}`,
+		"failsUnnamed": `{"name":"Error","message":"no name","code":"c","isError":true}`,
+	} {
+		if got := call(t, e, "hostError", name); !sameJSON(t, got, []byte(want)) {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	// a host function that panics fails its call, and the engine goes on
+	_, err := e.Call(within(t, 20*time.Second), "v", "useHost", "panics")
+	if err == nil || !strings.Contains(err.Error(), "host bug") {
+		t.Errorf("panics: %v", err)
+	}
+	if got := call(t, e, "unknownHost"); string(got) != `"undefined"` {
+		t.Errorf("unknown host function: %s", got)
+	}
+	if err := e.Host("", hosts["text"]); err == nil {
+		t.Error("a host function without a name")
+	}
+	if got := call(t, e, "double", 5); string(got) != "10" {
+		t.Errorf("after the host calls: %s", got)
+	}
+}
+
+func TestACancelledRunningCallIsInterrupted(t *testing.T) {
+	e := testEngine(t)
+	load(t, e, "text", "js/text.js")
+	if err := e.Host("text", func([]json.RawMessage) (any, error) { return "from Go", nil }); err != nil {
+		t.Fatal(err)
+	}
+	call(t, e, "bump")
+	if got := call(t, e, "bump"); string(got) != "2" {
+		t.Fatalf("bump: %s", got)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	t0 := time.Now()
+	_, err := e.Call(ctx, "v", "spin")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("spin: %v", err)
+	}
+	if d := time.Since(t0); d > 2*time.Second {
+		t.Errorf("the cancelled call took %v", d)
+	}
+	if got := call(t, e, "double", 21); string(got) != "42" {
+		t.Errorf("the next call: %s", got)
+	}
+	// the engine started again from new modules, with the same modules and host functions
+	if got := call(t, e, "bump"); string(got) != "1" {
+		t.Errorf("the module's state after a cancelled call: bump gave %s", got)
+	}
+	if got := call(t, e, "useHost", "text"); string(got) != `{"value":"from Go"}` {
+		t.Errorf("a host function after a cancelled call: %s", got)
+	}
+	if got, err := e.Call(within(t, 20*time.Second), "text", "checks"); err != nil || string(got) != "[]" {
+		t.Errorf("the other module after a cancelled call: %s %v", got, err)
+	}
+
+	// the same for a call that runs in promise jobs: its jobs do not run on in the next call
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel2()
+	if _, err := e.Call(ctx2, "v", "spinLater"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("spinLater: %v", err)
+	}
+	if got := call(t, e, "later", "x"); string(got) != `{"later":"x"}` {
+		t.Errorf("an async call after: %s", got)
+	}
+
+	// promise chains that feed themselves
+	ctx3, cancel3 := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel3()
+	if _, err := e.Call(ctx3, "v", "chains"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("chains: %v", err)
+	}
+	before := call(t, e, "tickCount")
+	if got := call(t, e, "later", "y"); string(got) != `{"later":"y"}` {
+		t.Errorf("an async call after the chains: %s", got)
+	}
+	if after := call(t, e, "tickCount"); string(after) != string(before) {
+		t.Errorf("the chains ran on in the next call: %s ticks, then %s", before, after)
+	}
+}
+
+func TestACancelledWaitingCallReturnsAtOnceAndNeverRuns(t *testing.T) {
+	e := testEngine(t)
+	var runs atomic.Int32
+	if err := e.Host("count", func([]json.RawMessage) (any, error) { runs.Add(1); return nil, nil }); err != nil {
+		t.Fatal(err)
+	}
+	busy := make(chan error, 1)
+	go func() {
+		_, err := e.Call(context.Background(), "v", "busy", 800)
+		busy <- err
+	}()
+	time.Sleep(100 * time.Millisecond) // busy runs now
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	t0 := time.Now()
+	_, err := e.Call(ctx, "v", "useHost", "count")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting call: %v", err)
+	}
+	if d := time.Since(t0); d > 400*time.Millisecond {
+		t.Errorf("the waiting call returned after %v", d)
+	}
+	if err := <-busy; err != nil {
+		t.Fatalf("busy: %v", err)
+	}
+	call(t, e, "double", 1)
+	if n := runs.Load(); n != 0 {
+		t.Errorf("the cancelled call ran %d times", n)
+	}
+}
+
+func TestCallsAtOnceQueueAndNeverMix(t *testing.T) {
+	e := testEngine(t)
+	var wg sync.WaitGroup
+	errs := make(chan error, 40)
+	t0 := time.Now()
+	for i := range 2 {
+		wg.Go(func() {
+			r, err := e.Call(context.Background(), "v", "busy", 300+i)
+			if err == nil && string(r) != fmt.Sprint(300+i) {
+				err = fmt.Errorf("busy %d gave %s", 300+i, r)
+			}
+			errs <- err
+		})
+	}
+	for i := range 30 {
+		wg.Go(func() {
+			want := fmt.Sprintf(`{"later":%d}`, i)
+			fn := "later"
+			if i%2 == 0 {
+				fn, want = "echo", fmt.Sprintf(`[%d,"x%d"]`, i, i)
+			}
+			var r json.RawMessage
+			var err error
+			if fn == "echo" {
+				r, err = e.Call(context.Background(), "v", fn, i, fmt.Sprintf("x%d", i))
+			} else {
+				r, err = e.Call(context.Background(), "v", fn, i)
+			}
+			if err == nil && string(r) != want {
+				err = fmt.Errorf("%s %d gave %s", fn, i, r)
+			}
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	// one goroutine owns the VM: the two busy calls ran one after the other
+	if d := time.Since(t0); d < 600*time.Millisecond {
+		t.Errorf("two calls of 300 ms took %v together", d)
+	}
+}
+
+func TestAsyncFunctions(t *testing.T) {
+	e := testEngine(t)
+	if got := call(t, e, "later", 5); string(got) != `{"later":5}` {
+		t.Errorf("later: %s", got)
+	}
+	_, err := e.Call(within(t, 20*time.Second), "v", "laterFail")
+	var je *Error
+	if !errors.As(err, &je) || je.Name != "CodedError" || je.Code != "async" || je.Message != "failed later" {
+		t.Errorf("laterFail: %v", err)
+	}
+}
+
+func TestModulesThatDoNotLoad(t *testing.T) {
+	files := &opened{FS: os.DirFS("testdata")}
+	e := start(t, files)
+	for module, says := range map[string]string{
+		"js/broken.js":        "SyntaxError",
+		"js/throws.js":        "the module throws at its top level",
+		"js/missingimport.js": "nothere.js",
+		"js/awaitfails.js":    "the top-level await failed",
+		"js/escape.js":        "outside",
+		"js/nothere.js":       "nothere.js",
+		"../outside.js":       "outside",
+		"/js/values.js":       "values.js",
+		"C:/Windows/win.ini":  "win.ini",
+		`js\values.js`:        "values.js",
+		"js/../../x.js":       "x.js",
+		"":                    "module",
+	} {
+		err := e.Load("m", module)
+		if err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%q: %v", module, err)
+		}
+	}
+	for _, name := range files.names {
+		if !fs.ValidPath(name) || strings.ContainsAny(name, `\:`) || strings.HasPrefix(name, "..") {
+			t.Errorf("opened %q", name)
+		}
+	}
+	// a top-level await that succeeds, and the engine works after the failures
+	load(t, e, "a", "js/awaits.js")
+	load(t, e, "v", "js/values.js")
+	if got := call(t, e, "double", 3); string(got) != "6" {
+		t.Errorf("after the failed loads: %s", got)
+	}
+}
+
+func TestThePolyfill(t *testing.T) {
+	e := start(t, os.DirFS("testdata"))
+	load(t, e, "text", "js/text.js")
+	got, err := e.Call(within(t, 20*time.Second), "text", "checks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "[]" {
+		t.Errorf("cases that came out other than in Node: %s", got)
+	}
+}
+
+// the modules the analysis uses (js/analysis/ comes with the site's Task 11)
+var analysisModules = []string{
+	"js/setups/telemetry.js", "js/setups/runfile.js", "js/setups/replay.js", "js/setups/derived.js",
+	"js/setups/kinematics.js", "js/setups/dynamics.js", "js/setups/model.js", "js/setups/runsetup.js",
+	"js/setups/savefile.js", "js/gearing.js",
+}
+
+func TestEveryModuleTheAnalysisUsesLoads(t *testing.T) {
+	e := start(t, siteFiles(t))
+	t0 := time.Now()
+	for _, m := range analysisModules {
+		load(t, e, m, m)
+	}
+	t.Logf("%d modules loaded in %v", len(analysisModules), time.Since(t0))
+}
+
+// what Node 26 gives for roundTrip(50) of testdata/test/roundtrip.js beside the site's js/
+const nodeRoundTrip = `{"n":50,"step":0.0033333333333333335,"columns":27,"different":[],"extra":[],"carModel":"lancia_stratos","track":"Greece Loutraki - Aghii Theodori","started":"2026-12-16T09:30:00.250Z","setup":{"name":"Gravel ñ ü 日本","surface":"gravel","values":{"Wheels.Front.TyrePressure":1.9,"Gearbox.Final":"short"},"compound":"gravel_soft"},"app":"0.7.0"}`
+
+func TestARunFileRoundTrip(t *testing.T) {
+	e := start(t, overlay{test: os.DirFS("testdata"), site: siteFiles(t)})
+	load(t, e, "rt", "test/roundtrip.js")
+	ctx := within(t, 60*time.Second)
+	got, err := e.Call(ctx, "rt", "roundTrip", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != nodeRoundTrip {
+		t.Errorf("roundTrip:\n got %s\nwant %s", got, nodeRoundTrip)
+	}
+
+	// the file's bytes out to Go and in again
+	b64, err := e.Call(ctx, "rt", "encodedBase64", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s string
+	if err := json.Unmarshal(b64, &s); err != nil {
+		t.Fatal(err)
+	}
+	file, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(file) != 19078 || string(file[:8]) != "ACRDRIVE" {
+		t.Fatalf("the file: %d bytes, %q", len(file), file[:8])
+	}
+	got, err = e.Call(ctx, "rt", "decoded", Bytes(file), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != nodeRoundTrip {
+		t.Errorf("decoded:\n got %s\nwant %s", got, nodeRoundTrip)
+	}
+
+	// a damaged file is the site's own error, with its code
+	_, err = e.Call(ctx, "rt", "decoded", Bytes(file[:20]), 50)
+	var je *Error
+	if !errors.As(err, &je) || je.Name != "RunFileError" || je.Code != "not-a-run" {
+		t.Errorf("a damaged file: %v", err)
+	}
+}
+
+func TestAPanicInTheEngineClosesIt(t *testing.T) {
+	e := testEngine(t)
+	// a Go function the engine calls without the guard Host puts around host functions
+	_, err := e.exec(context.Background(), func(vm *quickjs.VM) (json.RawMessage, error) {
+		return nil, vm.RegisterFunc("rawPanic", func() { panic("engine bug") }, false)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.exec(context.Background(), func(vm *quickjs.VM) (json.RawMessage, error) {
+		_, err := vm.Eval("rawPanic()", quickjs.EvalGlobal)
+		return nil, err
+	})
+	if err == nil || !strings.Contains(err.Error(), "engine bug") {
+		t.Fatalf("the panic: %v", err)
+	}
+	if _, err := e.Call(context.Background(), "v", "double", 1); !errors.Is(err, ErrClosed) {
+		t.Errorf("after the panic: %v", err)
+	}
+	if err := e.Load("w", "js/values.js"); !errors.Is(err, ErrClosed) {
+		t.Errorf("Load after the panic: %v", err)
+	}
+	if err := e.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+func TestCloseEndsARunningCall(t *testing.T) {
+	e := testEngine(t)
+	done := make(chan error, 3)
+	go func() {
+		_, err := e.Call(context.Background(), "v", "spin")
+		done <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	go func() {
+		_, err := e.Call(context.Background(), "v", "echo", 1)
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	t0 := time.Now()
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(t0); d > 2*time.Second {
+		t.Errorf("Close took %v", d)
+	}
+	for range 2 {
+		select {
+		case err := <-done:
+			if !errors.Is(err, ErrClosed) {
+				t.Errorf("a call when closing: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a call did not end")
+		}
+	}
+	if _, err := e.Call(context.Background(), "v", "echo", 1); !errors.Is(err, ErrClosed) {
+		t.Errorf("after Close: %v", err)
+	}
+	if err := e.Close(); err != nil {
+		t.Errorf("a second Close: %v", err)
+	}
+}
