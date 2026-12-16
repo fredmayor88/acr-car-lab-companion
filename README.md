@@ -145,9 +145,11 @@ The app keeps a log in `%LOCALAPPDATA%\ACR Setup Studio Companion\companion.log`
 
 To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-setup-studio-companion/issues. To look at the file yourself, choose **Show the log file in Explorer** in the same menu. When an AI program starts the MCP server, the server writes its own log, `mcp.log`, in the same folder; **Copy recent log lines** copies only `companion.log`, so for a problem with an AI program, attach `mcp.log` to the issue.
 
-## Build from source
+## For programmers: build it yourself
 
-You need Go 1.27.4 or newer, on Windows, and git.
+You do not need this to use the program: just download the exe (see "Get it and start it").
+
+To build it yourself, you need Windows, Go 1.27.4 or newer, and git.
 
 The program includes some files of the website, which is in the folder `site` as a git submodule. Clone with the submodule:
 
