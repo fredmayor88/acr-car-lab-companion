@@ -444,11 +444,62 @@ func TestWithoutFolders(t *testing.T) {
 		`copy C:\a\x.acrdrive C:\Users\Somebody: x`:         `copy x.acrdrive : x`,
 		`escaped "C:\\Users\\Somebody\\x.acrdrive.gz"`:      `escaped "x.acrdrive.gz"`,
 		`see https://example.com/a`:                         `see https://example.com/a`,
+		// after a ':', and file:/// addresses of the JavaScript engine
+		`load file:///C:/Users/Somebody/site/js/tools.js: x`: `load file:///tools.js: x`,
+		`error:C:\Users\Somebody\x: x`:                       `error:: x`,
+		`at //C:/Users/Somebody/x: y`:                        `at //: y`,
+		// the text after a path whose end can be seen stays
+		`(C:\Users\Somebody)`:                       `()`,
+		`[C:\Users\Somebody] and more`:              `[] and more`,
+		`'C:\Users\Somebody', 'x'`:                  `'', 'x'`,
+		`'C:\Users\O'Brien\x.acrdrive' failed`:      `'x.acrdrive' failed`,
+		`"C:\Users\Somebody" is missing`:            `"" is missing`,
+		`(C:\Users\Somebody\x.acrdrive) is missing`: `(x.acrdrive) is missing`,
 	} {
 		if got := withoutFolders(in); got != want {
 			t.Errorf("withoutFolders(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+// TestWithoutFoldersNeverLeavesTheUserName puts a user folder into many forms of paths and texts around them.
+func TestWithoutFoldersNeverLeavesTheUserName(t *testing.T) {
+	type sep struct{ s, name string }
+	seps := []sep{{`\`, "backslash"}, {`/`, "slash"}, {`\\`, "doubled backslash"}}
+	users := []string{"Somebody", "Somebody Else", "somebody.else", "Somebody (2)"}
+	tails := []string{"", "Documents", "Documents/acr-recordings", "x.acrdrive", "Documents/a b.acrdrive.gz", "AppData/Local/acr"}
+	before := []string{"", " ", ":", "=", "(", `"`, "'", "[", "open ", "error:", "path=", "file:///"}
+	after := []string{"", ")", `"`, "'", "]", ": x", " is missing", ", next", "\n", ")/more"}
+	n := 0
+	for _, sp := range seps {
+		j := func(parts ...string) string { return strings.ReplaceAll(strings.Join(parts, "/"), "/", sp.s) }
+		for _, user := range users {
+			for _, tail := range tails {
+				paths := []string{
+					j("C:", "Users", user, tail), j("c:", "Users", user, tail), j("D:", "Users", user, tail),
+					j("", "", "server", "share", "Users", user, tail), j("", "", "?", "C:", "Users", user, tail),
+					j("", "", "server", "share", user, tail), j("C:", "Data", user, tail),
+				}
+				for _, path := range paths {
+					path = strings.TrimSuffix(path, sp.s) // no tail: the path ends at the user folder
+					for _, b := range before {
+						if strings.HasPrefix(path, "//") && strings.HasSuffix(b, ":") {
+							continue // "://" is an address's, by design (as https://), not a network path
+						}
+						for _, a := range after {
+							for _, text := range []string{b + path + a, "x " + b + path + a + " y", b + path + a + " " + b + path + a} {
+								n++
+								if got := withoutFolders(text); strings.Contains(strings.ToLower(got), "somebody") {
+									t.Fatalf("%s: withoutFolders(%q) = %q", sp.name, text, got)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	t.Logf("%d texts", n)
 }
 
 func TestPanicIsAnErrorAndTheServerGoesOn(t *testing.T) {

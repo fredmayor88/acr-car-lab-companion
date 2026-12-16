@@ -196,81 +196,77 @@ func (s *server) calculated(tool string, args json.RawMessage, took time.Duratio
 	}
 }
 
-// withoutFolders removes the Windows paths in s (C:\..., C:/..., \\server\..., //server/...), and keeps only their
-// file names: the log holds no folder and no user name. The last part of a path stays only when it is a file name with
-// an extension, and not right under a Users folder (a user name can hold a dot). A part without a ':' after it runs to
-// the end of s, or to the next path.
+// withoutFolders removes the Windows paths in s (C:\..., C:/..., \\server\..., \\?\C:\..., //server/...,
+// file:///C:/...) and keeps only their file names: the log holds no folder and no user name. Where a path ends is not
+// always clear, and then too much goes rather than too little: a path ends at a byte no Windows name holds (a ':'
+// before a separator is a drive, and stays within the path), at a space before another path, and at a closing bracket
+// or quote that no further folder follows. Of its last part only the name of a file of a type the app uses stays: a
+// folder, such as a user's, can have a dot in its name too.
 func withoutFolders(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
-		n := pathStart(s, i)
-		if n == 0 {
+		if !pathStarts(s, i) {
 			b.WriteByte(s[i])
 			i++
 			continue
 		}
-		i += n
-		parent := ""
-		for {
-			k := i
-			for k < len(s) && !isSeparator(s[k]) && !endsPath(s, k) {
-				k++
-			}
-			if k < len(s) && isSeparator(s[k]) { // a folder
-				if k > i {
-					parent = s[i:k]
-				}
-				i = k + 1
-				continue
-			}
-			if name := fileName(s[i:k], parent); name != "" {
-				b.WriteString(name)
-				i += len(name)
-			} else {
-				i = k
-			}
-			break
+		end := pathEnd(s, i)
+		path := s[i:end]
+		cut := strings.LastIndexAny(path, `\/`) + 1
+		name := fileNamePart.FindString(path[cut:])
+		b.WriteString(name)
+		if i = end; name != "" {
+			i = i - len(path) + cut + len(name) // what follows the file name is text again
 		}
 	}
 	return b.String()
 }
 
-// pathStart gives the length of the start of a path at s[i] (a drive, or the two separators of a network path), or 0.
-func pathStart(s string, i int) int {
-	if i > 0 && (isWordByte(s[i-1]) || s[i-1] == ':') { // a word goes on, or a URL's "://"
+// fileNamePart is the name of a file of a type the app uses, at the start of a path's last part.
+var fileNamePart = regexp.MustCompile(`(?i)^.*?\.(?:acrdrive(?:\.gz)?|gz|js|mjs|json|sav|txt|log)\b`)
+
+// pathStarts tells whether a path starts at s[i]: a drive, or two separators.
+func pathStarts(s string, i int) bool {
+	at := func(k int) byte {
+		if k >= 0 && k < len(s) {
+			return s[k]
+		}
 		return 0
 	}
-	if i+2 < len(s) && isLetter(s[i]) && s[i+1] == ':' && isSeparator(s[i+2]) {
-		return 3
+	switch prev := at(i - 1); {
+	case isLetter(s[i]) && at(i+1) == ':' && isSeparator(at(i+2)):
+		return !isWordByte(prev)
+	case s[i] == '\\' && at(i+1) == '\\':
+		return true
+	case s[i] == '/' && at(i+1) == '/':
+		// not the "://" of an address, and not "//C:/", where the drive starts the path
+		return prev != ':' && !isWordByte(prev) && !(isLetter(at(i+2)) && at(i+3) == ':')
 	}
-	if i+2 < len(s) && isSeparator(s[i]) && s[i+1] == s[i] && !isSeparator(s[i+2]) {
-		return 2
-	}
-	return 0
+	return false
 }
 
-// endsPath tells the bytes no part of a path holds, and a space before another path.
-func endsPath(s string, k int) bool {
-	return strings.IndexByte(":*?\"<>|\r\n", s[k]) >= 0 || s[k] == ' ' && pathStart(s, k+1) > 0
+// pathEnd gives the end of the path that starts at s[i].
+func pathEnd(s string, i int) int {
+	k := i + 2 // past the drive's ':', or the two separators
+	for ; k < len(s); k++ {
+		switch c := s[k]; {
+		case c == ':' && (k+1 == len(s) || !isSeparator(s[k+1])), // ":\" is a drive within: it is removed too
+			strings.IndexByte("*?\"<>|\r\n", c) >= 0,
+			c == ' ' && k+1 < len(s) && pathStarts(s, k+1),
+			strings.IndexByte(")]}'`", c) >= 0 && !folderFollows(s[k+1:]):
+			return k
+		}
+	}
+	return k
 }
 
-// fileNamePart is a file name with an extension at the start of a path's last part; what follows it is no longer
-// the path.
-var fileNamePart = regexp.MustCompile(`^.*?(?:\.[A-Za-z0-9]{1,10})+(?:$|[^A-Za-z0-9])`)
-
-// fileName gives the file name at the start of a path's last part, or "".
-func fileName(part, parent string) string {
-	if strings.EqualFold(parent, "Users") {
-		return ""
+// folderFollows tells whether rest, up to its first white space, holds a separator: a bracket or quote before it is
+// part of a name.
+func folderFollows(rest string) bool {
+	if w := strings.IndexAny(rest, " \t\r\n"); w >= 0 {
+		rest = rest[:w]
 	}
-	m := fileNamePart.FindString(part)
-	if m == "" {
-		return ""
-	}
-	if c := m[len(m)-1]; !isWordByte(c) {
-		m = m[:len(m)-1]
-	}
-	return m
+	return strings.ContainsAny(rest, `\/`)
 }
 
 func isSeparator(c byte) bool { return c == '\\' || c == '/' }
