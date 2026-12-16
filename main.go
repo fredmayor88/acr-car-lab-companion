@@ -32,7 +32,7 @@ func main() {
 	// Started by an AI program as its MCP server: before everything else, so it runs beside the tray app and without
 	// it, and shows no window and no message, also with other arguments.
 	if wantsMCP(os.Args[1:]) {
-		os.Exit(serveMCP(os.Stdin, os.Stdout, os.Args[1:], realMCPPlaces(), siteFiles(), mcpHidden()))
+		os.Exit(serveMCP(os.Stdin, os.Stdout, os.Args[1:], realMCPPlaces(), siteFiles(), mcpHidden(), mcpWords()))
 	}
 
 	appDir, _ := game.AppDir() // on error "": the log does not open, and BackupDir below reports it

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -70,15 +69,15 @@ func realMCPPlaces() mcpPlaces {
 	return p
 }
 
-// mcpHidden is the app log's hide map plus the Windows user name and the profile folder's name: an error text
-// without any path can still hold them.
-func mcpHidden() map[string]string {
-	return withUserNames(hidden(), os.Getenv("USERNAME"), os.Getenv("USERPROFILE"))
-}
+// mcpHidden is the app log's hide map (its folders, hidden anywhere); mcpWords are the Windows user name and the
+// profile folder's name, hidden as whole words: an error text without any path can still hold them.
+func mcpHidden() map[string]string { return hidden() }
 
-// withUserNames gives a copy of hide that also hides user and the last part of profile as %USERNAME%.
-func withUserNames(hide map[string]string, user, profile string) map[string]string {
-	out := maps.Clone(hide)
+func mcpWords() map[string]string { return userWords(os.Getenv("USERNAME"), os.Getenv("USERPROFILE")) }
+
+// userWords maps user and the last part of profile to %USERNAME%, leaving out what is empty.
+func userWords(user, profile string) map[string]string {
+	out := map[string]string{}
 	if user != "" {
 		out[user] = "%USERNAME%"
 	}
@@ -94,8 +93,8 @@ func withUserNames(hide map[string]string, user, profile string) map[string]stri
 // runs beside the tray app and without it, opens no window, makes no sound, listens on no port, and writes nothing
 // but MCP messages to out. The settings are read at every call, so the tray's checkbox and runs folder count at
 // once. It gives the exit code.
-func serveMCP(in io.Reader, out io.Writer, args []string, p mcpPlaces, files fs.FS, hide map[string]string) int {
-	lg := applog.OpenNamed(p.appDir, "mcp", time.Now, hide)
+func serveMCP(in io.Reader, out io.Writer, args []string, p mcpPlaces, files fs.FS, hide, words map[string]string) int {
+	lg := applog.OpenHiding(p.appDir, "mcp", time.Now, hide, words)
 	defer lg.Close()
 	if text := ignoredArgsText(args); text != "" {
 		lg.Printf("mcp: %s", text)

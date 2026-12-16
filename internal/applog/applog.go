@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -30,6 +32,9 @@ type Log struct {
 	hide    *regexp.Regexp // any key, longest first, any letter case
 	keys    []string
 	with    map[string]string // key -> replacement
+	words   *regexp.Regexp    // any word key, longest first, any letter case
+	wkeys   []string
+	wwith   map[string]string // word key -> replacement
 	openErr error
 	closed  bool
 }
@@ -43,20 +48,17 @@ func Open(dir string, now func() time.Time, hide map[string]string) *Log {
 
 // OpenNamed opens the log <name>.log in dir, as Open does; a full one becomes <name>-old.log.
 func OpenNamed(dir, name string, now func() time.Time, hide map[string]string) *Log {
-	l := &Log{path: filepath.Join(dir, name+".log"), oldPath: filepath.Join(dir, name+"-old.log"), now: now, with: maps.Clone(hide)}
-	for k := range hide {
-		if k != "" {
-			l.keys = append(l.keys, k)
-		}
-	}
-	if len(l.keys) > 0 {
-		sort.Slice(l.keys, func(i, j int) bool { return len(l.keys[i]) > len(l.keys[j]) })
-		quoted := make([]string, len(l.keys))
-		for i, k := range l.keys {
-			quoted[i] = regexp.QuoteMeta(k)
-		}
-		l.hide = regexp.MustCompile("(?i)" + strings.Join(quoted, "|"))
-	}
+	return OpenHiding(dir, name, now, hide, nil)
+}
+
+// OpenHiding is OpenNamed that also hides words: each key of words, in any letter case, mapped to its replacement,
+// but only as a whole word: where a letter or a digit stands right before or after it, it is part of another word
+// and stays. The keys of hide are hidden first, anywhere.
+func OpenHiding(dir, name string, now func() time.Time, hide, words map[string]string) *Log {
+	l := &Log{path: filepath.Join(dir, name+".log"), oldPath: filepath.Join(dir, name+"-old.log"), now: now, with: maps.Clone(hide),
+		wwith: maps.Clone(words)}
+	l.keys, l.hide = keysOf(hide)
+	l.wkeys, l.words = keysOf(words)
 
 	if dir == "" {
 		l.openErr = errors.New("no folder is set")
@@ -143,16 +145,72 @@ func (l *Log) Close() {
 	l.closed = true
 }
 
+// keysOf gives the non-empty keys of m, longest first, and a pattern that finds any of them in any letter case (nil
+// for none).
+func keysOf(m map[string]string) ([]string, *regexp.Regexp) {
+	var keys []string
+	for k := range m {
+		if k != "" {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	sort.Slice(keys, func(i, j int) bool { return len(keys[i]) > len(keys[j]) })
+	quoted := make([]string, len(keys))
+	for i, k := range keys {
+		quoted[i] = regexp.QuoteMeta(k)
+	}
+	return keys, regexp.MustCompile("(?i)" + strings.Join(quoted, "|"))
+}
+
+// replacement gives the replacement of the key that m is, in any letter case.
+func replacement(keys []string, with map[string]string, m string) string {
+	for _, k := range keys {
+		if strings.EqualFold(k, m) {
+			return with[k]
+		}
+	}
+	return m
+}
+
 func (l *Log) hidden(s string) string {
-	if l.hide == nil {
+	if l.hide != nil {
+		s = l.hide.ReplaceAllStringFunc(s, func(m string) string { return replacement(l.keys, l.with, m) })
+	}
+	if l.words == nil {
 		return s
 	}
-	return l.hide.ReplaceAllStringFunc(s, func(m string) string {
-		for _, k := range l.keys {
-			if strings.EqualFold(k, m) {
-				return l.with[k]
-			}
+	var out strings.Builder
+	from := 0 // s[:from] is written
+	for at := 0; at < len(s); {
+		loc := l.words.FindStringIndex(s[at:])
+		if loc == nil {
+			break
 		}
-		return m
-	})
+		start, end := at+loc[0], at+loc[1]
+		if wordAt(s, start, end) {
+			out.WriteString(s[from:start])
+			out.WriteString(replacement(l.wkeys, l.wwith, s[start:end]))
+			from, at = end, end
+			continue
+		}
+		// part of another word: look again from the next character, where a whole word may start
+		_, size := utf8.DecodeRuneInString(s[start:])
+		at = start + max(size, 1)
+	}
+	out.WriteString(s[from:])
+	return out.String()
+}
+
+// wordAt tells whether s[start:end] is a whole word: no letter or digit right before or after it.
+func wordAt(s string, start, end int) bool {
+	if before, _ := utf8.DecodeLastRuneInString(s[:start]); start > 0 && (unicode.IsLetter(before) || unicode.IsDigit(before)) {
+		return false
+	}
+	if after, _ := utf8.DecodeRuneInString(s[end:]); end < len(s) && (unicode.IsLetter(after) || unicode.IsDigit(after)) {
+		return false
+	}
+	return true
 }

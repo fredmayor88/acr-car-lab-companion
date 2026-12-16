@@ -39,7 +39,7 @@ const (
 func TestMain(m *testing.M) {
 	if os.Getenv(childEnv) == "1" {
 		places := mcpPlaces{appDir: os.Getenv(childAppEnv), defaultRuns: os.Getenv(childRunsEnv), saveFile: os.Getenv(childSaveEnv)}
-		os.Exit(serveMCP(os.Stdin, os.Stdout, strings.Fields(os.Getenv(childArgsEnv)), places, testSite(), mcpHidden()))
+		os.Exit(serveMCP(os.Stdin, os.Stdout, strings.Fields(os.Getenv(childArgsEnv)), places, testSite(), mcpHidden(), mcpWords()))
 	}
 	os.Exit(m.Run())
 }
@@ -373,26 +373,22 @@ func TestIgnoredArgsText(t *testing.T) {
 	}
 }
 
-func TestWithUserNames(t *testing.T) {
-	hide := map[string]string{`C:\Users\Some Body`: "%USERPROFILE%"}
-	got := withUserNames(hide, "somebody", `C:\Users\Some Body`)
-	want := map[string]string{`C:\Users\Some Body`: "%USERPROFILE%", "somebody": "%USERNAME%", "Some Body": "%USERNAME%"}
+func TestUserWords(t *testing.T) {
+	got := userWords("somebody", `C:\Users\Some Body`)
+	want := map[string]string{"somebody": "%USERNAME%", "Some Body": "%USERNAME%"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if got := withUserNames(map[string]string{}, "", ""); len(got) != 0 {
+	if got := userWords("", ""); len(got) != 0 {
 		t.Errorf("empty names: %q", got)
 	}
-	if len(hide) != 1 {
-		t.Errorf("the given map changed: %q", hide)
-	}
-	// the real one hides the profile folder, the user name and the profile folder's name
+	// the real ones: the folders of the app log, and the user name and the profile folder's name as words
 	t.Setenv("USERNAME", "Somebody")
 	t.Setenv("USERPROFILE", `C:\Users\somebody.else`)
-	real := mcpHidden()
-	for k, v := range map[string]string{`C:\Users\somebody.else`: "%USERPROFILE%", "Somebody": "%USERNAME%", "somebody.else": "%USERNAME%"} {
-		if real[k] != v {
-			t.Errorf("mcpHidden()[%q] = %q, want %q", k, real[k], v)
-		}
+	if got := mcpHidden(); got[`C:\Users\somebody.else`] != "%USERPROFILE%" || got["Somebody"] != "" {
+		t.Errorf("mcpHidden() = %q", got)
+	}
+	if got := mcpWords(); !reflect.DeepEqual(got, map[string]string{"Somebody": "%USERNAME%", "somebody.else": "%USERNAME%"}) {
+		t.Errorf("mcpWords() = %q", got)
 	}
 }

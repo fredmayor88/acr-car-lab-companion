@@ -110,6 +110,43 @@ func TestOtherName(t *testing.T) {
 	}
 }
 
+// Words are hidden only as whole words: a letter or digit right before or after the match means it is not the name.
+// Any letter case; the folders of the hide map are hidden anywhere, as before, and first.
+func TestHidingWholeWords(t *testing.T) {
+	hide := map[string]string{`C:\Users\Al`: "%USERPROFILE%"}
+	words := map[string]string{"Al": "%USERNAME%", "Some Body": "%USERNAME%"}
+	dir := t.TempDir()
+	l := OpenHiding(dir, "mcp", fixedClock, hide, words)
+	defer l.Close()
+	for _, c := range []struct{ in, want string }{
+		{"Also a total of 2 calls", "Also a total of 2 calls"}, // inside words
+		{"Al", "%USERNAME%"},           // alone
+		{"by al.", "by %USERNAME%."},   // any letter case
+		{"AL said", "%USERNAME% said"}, //
+		{`open D:\Data\al\x.acrdrive`, `open D:\Data\%USERNAME%\x.acrdrive`}, // in a path
+		{"Al's run", "%USERNAME%'s run"},                                     // beside an apostrophe
+		{"al_x and x_al", "%USERNAME%_x and x_%USERNAME%"},                   // beside an underscore: hidden
+		{"al2 2al Ñal alé", "al2 2al Ñal alé"},                               // digits and other letters
+		{"talal al", "talal %USERNAME%"},                                     // a whole word after parts of words
+		{`C:\Users\Al\x`, `%USERPROFILE%\x`},                                 // the folder first
+		{"Some Body and somebody", "%USERNAME% and somebody"},                //
+	} {
+		if got := l.hidden(c.in); got != c.want {
+			t.Errorf("hidden(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	l.Printf("al: Also")
+	if got := readLog(t, l); got != "2026-12-07 09:05:03 %USERNAME%: Also\n" {
+		t.Errorf("the line: %q", got)
+	}
+	// OpenNamed hides no words
+	n := OpenNamed(dir, "other", fixedClock, hide)
+	defer n.Close()
+	if got := n.hidden("Al"); got != "Al" {
+		t.Errorf("OpenNamed: %q", got)
+	}
+}
+
 func TestNoRotationAtExactly1MiB(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir, fixedClock, nil)
