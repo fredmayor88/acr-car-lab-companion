@@ -1,0 +1,81 @@
+// A stand-in for the site's js/analysis/tools.js, with the same interface, for the app's tests until the site's own file
+// is in the submodule: TOOLS (name, description, input) and answer(tool, argsJson, host = globalThis.host), which gives
+// a JSON text and never throws (but for the tool "throws", which breaks that on purpose). It reads only through the
+// host, as the real one does, and opens a run with the site's own decodeRun.
+import { decodeRun } from '../setups/runfile.js';
+
+const object = (properties = {}, required = []) => ({ type: 'object', properties, required });
+const RUN = { type: 'string', description: 'The run file\'s name, as list_runs gives it.' };
+
+export const TOOLS = [
+  { name: 'list_runs', description: 'The saved runs, newest first.', input: object() },
+  { name: 'run_info', description: 'One run: car, stage and records.', input: object({ run: RUN }, ['run']) },
+  { name: 'save_info', description: 'The game\'s save file: its size, or null.', input: object() },
+  { name: 'car', description: 'A car\'s data.', input: object({ slug: { type: 'string' } }, ['slug']) },
+  { name: 'count', description: 'Counts the calls since the modules were loaded.', input: object() },
+  { name: 'spin', description: 'Never ends.', input: object() },
+  { name: 'fail', description: 'An unexpected error inside the analysis.', input: object() },
+  { name: 'throws', description: 'Breaks the rule that answer never throws.', input: object() },
+  { name: 'exit', description: 'Calls host.testExit when the test gave one.', input: object() },
+];
+
+let calls = 0;
+
+const refuse = (error, message) => ({ error, message });
+
+function run(tool, args, host) {
+  switch (tool) {
+    case 'list_runs':
+      return { runs: host.runs() };
+    case 'run_info': {
+      const bytes = host.runBytes(args.run);
+      if (bytes === null || bytes === undefined) {
+        return refuse('unknown-run', `There is no saved run named "${args.run}". The list of saved runs gives their names.`);
+      }
+      let d;
+      try {
+        d = decodeRun(bytes);
+      } catch {
+        return refuse('not-a-run', `"${args.run}" is not a saved run, or the file is damaged.`);
+      }
+      return { run: args.run, carModel: d.carModel, track: d.track, records: d.cols.n, bytes: bytes.length };
+    }
+    case 'save_info': {
+      const bytes = host.saveBytes();
+      return { bytes: bytes === null ? null : bytes.length, head: bytes === null ? null : String.fromCharCode(...bytes.subarray(0, 4)) };
+    }
+    case 'car': {
+      const car = host.carData(args.slug), setups = host.setups(args.slug);
+      return {
+        slug: args.slug,
+        known: car !== null,
+        cars: host.cars().length,
+        dataSlug: car?.data?.slug ?? null,
+        gameSlug: car?.game?.slug ?? null,
+        setups: setups === null ? null : setups.map(s => s.name),
+      };
+    }
+    case 'count':
+      return { calls: ++calls };
+    case 'spin':
+      host.log('spinning');
+      for (;;) { /* until interrupted */ }
+    case 'fail':
+      throw new Error('a mistake, at C:\\Users\\Somebody\\Documents\\x.js');
+    case 'exit':
+      host.testExit();
+      return { exited: false };
+    default:
+      return refuse('bad-request', `There is no tool named "${tool}".`);
+  }
+}
+
+export function answer(tool, argsJson, host = globalThis.host) {
+  if (tool === 'throws') throw new TypeError('the stand-in broke its rule');
+  try {
+    return JSON.stringify(run(tool, JSON.parse(argsJson), host));
+  } catch (e) {
+    host.log?.(`${tool} failed: ${e?.stack ?? e}`);
+    return JSON.stringify(refuse('internal', 'The calculation failed inside the analysis.'));
+  }
+}

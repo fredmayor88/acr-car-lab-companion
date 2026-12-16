@@ -1,0 +1,677 @@
+package analysis
+
+import (
+	"bufio"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/jsengine"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/mcp"
+)
+
+// guard is only a guard against a test that hangs: CI runs -race, which is slow.
+const guard = 2 * time.Minute
+
+// standIn is the site from the submodule with the stand-in js/analysis/tools.js and test/maderun.js over it.
+func standIn() fs.FS { return layers{os.DirFS("testdata/site"), os.DirFS("../../site")} }
+
+var (
+	madeMu   sync.Mutex
+	madeRuns = map[string][]byte{}
+)
+
+// madeRun is a made-up run file of n records of the car carModel, made by the site's own encodeRun.
+func madeRun(t *testing.T, n int, carModel string) []byte {
+	t.Helper()
+	madeMu.Lock()
+	defer madeMu.Unlock()
+	key := fmt.Sprint(n, carModel)
+	if b, ok := madeRuns[key]; ok {
+		return b
+	}
+	e, err := jsengine.New(standIn())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err := e.Load("made", "test/maderun.js"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), guard)
+	defer cancel()
+	r, err := e.Call(ctx, "made", "runBase64", n, carModel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s string
+	if err := json.Unmarshal(r, &s); err != nil {
+		t.Fatal(err)
+	}
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	madeRuns[key] = b
+	return b
+}
+
+// fakeSave is a file that passes bridge.CheckSave: it is not a real save of the game.
+var fakeSave = []byte("GVAS\x00\x00 a made-up file for the test CarSetupsSaveGameData\x00 end")
+
+// logs collects log lines.
+type logs struct {
+	mu      sync.Mutex
+	lines   []string
+	changed chan struct{}
+}
+
+func newLogs() *logs { return &logs{changed: make(chan struct{})} }
+
+func (l *logs) Logf(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, fmt.Sprintf(format, args...))
+	close(l.changed)
+	l.changed = make(chan struct{})
+}
+
+func (l *logs) all() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Join(l.lines, "\n")
+}
+
+// waitFor waits for a line holding part.
+func (l *logs) waitFor(t *testing.T, part string) {
+	t.Helper()
+	timeout := time.After(guard)
+	for {
+		l.mu.Lock()
+		changed := l.changed
+		for _, line := range l.lines {
+			if strings.Contains(line, part) {
+				l.mu.Unlock()
+				return
+			}
+		}
+		l.mu.Unlock()
+		select {
+		case <-changed:
+		case <-timeout:
+			t.Fatalf("no log line with %q in:\n%s", part, l.all())
+		}
+	}
+}
+
+// world is an analysis over temporary folders, served by mcp.Serve on pipes.
+type world struct {
+	t        *testing.T
+	runsDir  atomic.Value // string
+	save     string
+	enabled  atomic.Bool
+	a        *Analysis
+	logs     *logs
+	in       *io.PipeWriter
+	out      *bufio.Reader
+	served   chan error
+	nextID   int
+	received strings.Builder // everything the server wrote
+}
+
+func newWorld(t *testing.T, change func(h *Host)) *world {
+	t.Helper()
+	w := &world{t: t, logs: newLogs(), served: make(chan error, 1)}
+	base := t.TempDir()
+	w.runsDir.Store(filepath.Join(base, "Runs"))
+	if err := os.MkdirAll(w.runsDir.Load().(string), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.save = filepath.Join(base, "SaveGames", "CarSetupsDataSaveSlot.sav")
+	w.enabled.Store(true)
+	h := Host{RunsDir: func() string { return w.runsDir.Load().(string) }, SaveFile: w.save}
+	if change != nil {
+		change(&h)
+	}
+	a, err := New(standIn(), h, w.logs.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.a = a
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	w.in, w.out = inW, bufio.NewReaderSize(outR, 1<<20)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		w.served <- mcp.Serve(ctx, inR, outW, mcp.Options{Version: "test", Enabled: w.enabled.Load, Analysis: a, Logf: w.logs.Logf})
+		outW.Close()
+	}()
+	t.Cleanup(func() {
+		inW.Close()
+		select {
+		case <-w.served:
+		case <-time.After(guard):
+			t.Error("Serve did not end")
+		}
+		cancel()
+		a.Close()
+	})
+	w.request("initialize", `{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}`)
+	w.send(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	return w
+}
+
+func (w *world) send(line string) {
+	w.t.Helper()
+	if _, err := io.WriteString(w.in, line+"\n"); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// request sends a request and gives its result (or fails the test on an error response).
+func (w *world) request(method, params string) json.RawMessage {
+	w.t.Helper()
+	w.nextID++
+	id := w.nextID
+	w.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":%q,"params":%s}`, id, method, params))
+	type response struct {
+		ID     *int            `json:"id"`
+		Result json.RawMessage `json:"result"`
+		Error  json.RawMessage `json:"error"`
+	}
+	lines := make(chan string, 1)
+	failed := make(chan error, 1)
+	go func() {
+		for {
+			line, err := w.out.ReadString('\n')
+			if err != nil {
+				failed <- err
+				return
+			}
+			w.received.WriteString(line)
+			var r response
+			if json.Unmarshal([]byte(line), &r) == nil && r.ID != nil && *r.ID == id {
+				lines <- line
+				return
+			}
+		}
+	}()
+	select {
+	case line := <-lines:
+		var r response
+		json.Unmarshal([]byte(line), &r)
+		if r.Error != nil {
+			w.t.Fatalf("%s: %s", method, r.Error)
+		}
+		return r.Result
+	case err := <-failed:
+		w.t.Fatalf("%s: %v", method, err)
+	case <-time.After(guard):
+		w.t.Fatalf("%s: no answer", method)
+	}
+	return nil
+}
+
+// call calls a tool and gives the text of its answer and whether it is an error.
+func (w *world) call(tool, args string) (string, bool) {
+	w.t.Helper()
+	r := w.request("tools/call", fmt.Sprintf(`{"name":%q,"arguments":%s}`, tool, args))
+	var res struct {
+		Content []struct{ Text string } `json:"content"`
+		IsError bool                    `json:"isError"`
+	}
+	if err := json.Unmarshal(r, &res); err != nil || len(res.Content) != 1 {
+		w.t.Fatalf("%s: %s", tool, r)
+	}
+	return res.Content[0].Text, res.IsError
+}
+
+// callJSON is call for an answer that is JSON.
+func (w *world) callJSON(tool, args string, wantError bool, v any) {
+	w.t.Helper()
+	text, isError := w.call(tool, args)
+	if isError != wantError {
+		w.t.Fatalf("%s %s: isError %v: %s", tool, args, isError, text)
+	}
+	if err := json.Unmarshal([]byte(text), v); err != nil {
+		w.t.Fatalf("%s %s: %v: %s", tool, args, err, text)
+	}
+}
+
+func (w *world) writeRun(name string, b []byte, modified time.Time) {
+	w.t.Helper()
+	p := filepath.Join(w.runsDir.Load().(string), name)
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := os.Chtimes(p, modified, modified); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+type refused struct {
+	Error   string `json:"error"`
+	Message string `json:"message"`
+}
+
+func TestThroughTheServer(t *testing.T) {
+	w := newWorld(t, nil)
+
+	// the list, from the stand-in's TOOLS
+	var list struct {
+		Tools []struct {
+			Name        string          `json:"name"`
+			InputSchema json.RawMessage `json:"inputSchema"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(w.request("tools/list", `{}`), &list); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, x := range list.Tools {
+		names = append(names, x.Name)
+	}
+	if got := strings.Join(names, " "); got != "car count exit fail list_runs run_info save_info spin throws" { // the library sorts them
+		t.Errorf("tools: %s", got)
+	}
+	if !strings.Contains(string(list.Tools[5].InputSchema), `"required":["run"]`) {
+		t.Errorf("run_info's input: %s", list.Tools[5].InputSchema)
+	}
+
+	// two runs, newest first, and a file that is no run file by its name
+	older, newer := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC), time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	stratos := madeRun(t, 40, "lancia_stratos")
+	w.writeRun("Stratos Loutraki.acrdrive", stratos, newer)
+	w.writeRun("older ñ run.acrdrive", madeRun(t, 30, "Skoda Fabia RS Rally2"), older)
+	w.writeRun("notes.txt", []byte("x"), newer)
+	var runsList struct {
+		Runs []struct {
+			Name     string `json:"name"`
+			Size     int64  `json:"size"`
+			Modified int64  `json:"modified"`
+		} `json:"runs"`
+	}
+	w.callJSON("list_runs", `{}`, false, &runsList)
+	if len(runsList.Runs) != 2 || runsList.Runs[0].Name != "Stratos Loutraki.acrdrive" || runsList.Runs[1].Name != "older ñ run.acrdrive" ||
+		runsList.Runs[0].Size != int64(len(stratos)) || runsList.Runs[0].Modified != newer.UnixMilli() || runsList.Runs[1].Modified != older.UnixMilli() {
+		t.Errorf("list_runs: %+v", runsList)
+	}
+
+	// a question that reads a run
+	var info struct {
+		Run, CarModel, Track string
+		Records, Bytes       int
+	}
+	w.callJSON("run_info", `{"run":"Stratos Loutraki.acrdrive"}`, false, &info)
+	if info.Run != "Stratos Loutraki.acrdrive" || info.CarModel != "lancia_stratos" || info.Records != 40 || info.Bytes != len(stratos) {
+		t.Errorf("run_info: %+v", info)
+	}
+
+	// refused: no such run, a name that is no run file's, a name that would leave the folder
+	for _, name := range []string{"missing.acrdrive", "notes.txt", `..\Runs\Stratos Loutraki.acrdrive`, "../x.acrdrive", "C:/Windows/win.ini"} {
+		var r refused
+		args, _ := json.Marshal(map[string]string{"run": name})
+		w.callJSON("run_info", string(args), true, &r)
+		if r.Error != "unknown-run" {
+			t.Errorf("run_info %q: %+v", name, r)
+		}
+	}
+
+	// a damaged run file
+	w.writeRun("damaged.acrdrive", stratos[:len(stratos)/2], older)
+	var r refused
+	w.callJSON("run_info", `{"run":"damaged.acrdrive"}`, true, &r)
+	if r.Error != "not-a-run" {
+		t.Errorf("damaged: %+v", r)
+	}
+	w.writeRun("empty.acrdrive", nil, older)
+	w.callJSON("run_info", `{"run":"empty.acrdrive"}`, true, &r)
+	if r.Error != "not-a-run" {
+		t.Errorf("empty: %+v", r)
+	}
+
+	// the save file: missing, then there, then not a save file
+	var save struct {
+		Bytes *int
+		Head  *string
+	}
+	w.callJSON("save_info", `{}`, false, &save)
+	if save.Bytes != nil {
+		t.Errorf("no save file: %+v", save)
+	}
+	if err := os.MkdirAll(filepath.Dir(w.save), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.save, fakeSave, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.callJSON("save_info", `{}`, false, &save)
+	if save.Bytes == nil || *save.Bytes != len(fakeSave) || *save.Head != "GVAS" {
+		t.Errorf("the save file: %+v", save)
+	}
+	if err := os.WriteFile(w.save, []byte("not a save"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	save.Bytes = nil
+	w.callJSON("save_info", `{}`, false, &save)
+	if save.Bytes != nil {
+		t.Errorf("a file that is no setups save: %+v", save)
+	}
+
+	// car data from the site's files
+	var car struct {
+		Slug, DataSlug, GameSlug string
+		Known                    bool
+		Cars                     int
+		Setups                   []string
+	}
+	w.callJSON("car", `{"slug":"lancia-stratos"}`, false, &car)
+	if !car.Known || car.DataSlug != "lancia-stratos" || car.GameSlug != "lancia-stratos" || car.Cars < 20 || len(car.Setups) == 0 {
+		t.Errorf("car: %+v", car)
+	}
+	for _, slug := range []string{"no-such-car", "../setups-data/lancia-stratos", "replay-cars", "lancia-stratos.game", ""} {
+		car.Known, car.Setups = true, []string{"x"}
+		args, _ := json.Marshal(map[string]string{"slug": slug})
+		w.callJSON("car", string(args), false, &car)
+		if car.Known || car.Setups != nil {
+			t.Errorf("car %q: %+v", slug, car)
+		}
+	}
+
+	// the checkbox off, then on again
+	w.enabled.Store(false)
+	if text, isError := w.call("list_runs", `{}`); !isError || !strings.Contains(text, "Enable MCP (experimental)") {
+		t.Errorf("off: %v %s", isError, text)
+	}
+	w.enabled.Store(true)
+
+	// a runs folder that is missing
+	w.runsDir.Store(filepath.Join(t.TempDir(), "gone", "Runs"))
+	w.callJSON("list_runs", `{}`, false, &runsList)
+	if len(runsList.Runs) != 0 {
+		t.Errorf("a missing folder: %+v", runsList)
+	}
+	w.callJSON("run_info", `{"run":"Stratos Loutraki.acrdrive"}`, true, &r)
+	if r.Error != "unknown-run" {
+		t.Errorf("a missing folder: %+v", r)
+	}
+	// no runs folder at all
+	w.runsDir.Store("")
+	w.callJSON("list_runs", `{}`, false, &runsList)
+	if len(runsList.Runs) != 0 {
+		t.Errorf("no folder: %+v", runsList)
+	}
+
+	// an error inside the analysis: its own answer; the details in the log, without the path
+	w.callJSON("fail", `{}`, true, &r)
+	if r.Error != "internal" {
+		t.Errorf("fail: %+v", r)
+	}
+	w.logs.waitFor(t, "fail failed")
+	// an error from JavaScript that reaches Go: one fixed sentence
+	if text, isError := w.call("throws", `{}`); !isError || text != "The calculation failed. The details are in mcp.log." {
+		t.Errorf("throws: %v %s", isError, text)
+	}
+	w.logs.waitFor(t, "the stand-in broke its rule")
+
+	all := w.received.String() + "\n" + w.logs.all()
+	if strings.Contains(all, "Somebody") || strings.Contains(all, `C:\`) {
+		t.Errorf("a path reached the output or the log:\n%s", all)
+	}
+	noPrivateText(t, all, w.runsDir.Load().(string), filepath.Dir(w.save))
+}
+
+// noPrivateText fails when text holds a folder's name (any part of the temporary folders) or the user's name.
+func noPrivateText(t *testing.T, text string, dirs ...string) {
+	t.Helper()
+	low := strings.ToLower(text)
+	for _, d := range dirs {
+		for _, part := range strings.FieldsFunc(d, func(r rune) bool { return r == '\\' || r == '/' || r == ':' }) {
+			if len(part) > 3 && part != "Runs" && part != "SaveGames" && strings.Contains(low, strings.ToLower(part)) {
+				t.Errorf("%q (of a folder) is in:\n%s", part, text)
+			}
+		}
+	}
+	for _, v := range []string{"USERNAME", "USERPROFILE"} {
+		if s := os.Getenv(v); s != "" {
+			name := strings.ToLower(filepath.Base(s))
+			if strings.Contains(low, name) {
+				t.Errorf("%s's %q is in:\n%s", v, name, text)
+			}
+		}
+	}
+}
+
+func TestTheRunsFolderIsAskedAtEveryQuestion(t *testing.T) {
+	asked := atomic.Int32{}
+	dirs := []string{t.TempDir(), t.TempDir()}
+	w := newWorld(t, func(h *Host) {
+		h.RunsDir = func() string { return dirs[(asked.Add(1)-1)%2] }
+	})
+	if err := os.WriteFile(filepath.Join(dirs[1], "b.acrdrive"), madeRun(t, 20, "x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var list struct{ Runs []struct{ Name string } }
+	w.callJSON("list_runs", `{}`, false, &list)
+	first := len(list.Runs)
+	w.callJSON("list_runs", `{}`, false, &list)
+	if first+len(list.Runs) != 1 || asked.Load() != 2 {
+		t.Errorf("asked %d times, runs %d then %d", asked.Load(), first, len(list.Runs))
+	}
+}
+
+func TestARunOverTheSizeLimitIsNotRead(t *testing.T) {
+	w := newWorld(t, func(h *Host) { h.MaxRunBytes = 100 })
+	w.writeRun("big.acrdrive", madeRun(t, 20, "x"), time.Now())
+	var r refused
+	w.callJSON("run_info", `{"run":"big.acrdrive"}`, true, &r)
+	if r.Error != "internal" {
+		t.Errorf("too large: %+v", r)
+	}
+	w.logs.waitFor(t, "too large")
+	noPrivateText(t, w.logs.all(), w.runsDir.Load().(string))
+}
+
+func TestNewStartsNoEngineAndToolsIsQuick(t *testing.T) {
+	a, err := New(standIn(), Host{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if a.eng != nil {
+		t.Fatal("New started the engine")
+	}
+	began := time.Now()
+	tools, err := a.Tools()
+	took := time.Since(began)
+	if err != nil || len(tools) != 9 || tools[0].Name != "list_runs" || tools[0].Description == "" || !json.Valid(tools[0].Input) {
+		t.Fatalf("Tools: %+v %v", tools, err)
+	}
+	t.Logf("Tools() with a new engine took %s", took)
+	began = time.Now()
+	if _, err := a.Tools(); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("Tools() again took %s", time.Since(began))
+}
+
+func TestToolsFailsWithoutTheSiteAnalysis(t *testing.T) {
+	a, err := New(os.DirFS("../../site"), Host{}, nil) // the submodule has no js/analysis/tools.js yet
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := os.Stat("../../site/js/analysis/tools.js"); err == nil {
+		t.Skip("the submodule has the site's tools.js now")
+	}
+	if _, err := a.Tools(); err == nil {
+		t.Fatal("no error without tools.js")
+	}
+}
+
+func TestAnEngineThatClosedItselfIsMadeAgain(t *testing.T) {
+	a, err := New(standIn(), Host{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.testHosts = map[string]jsengine.HostFunc{"testExit": func([]json.RawMessage) (any, error) {
+		runtime.Goexit() // closes the engine, as a panic in the engine does
+		return nil, nil
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), guard)
+	defer cancel()
+	ask := func(tool string) (string, error) {
+		r, err := a.Answer(ctx, tool, json.RawMessage(`{}`))
+		return string(r), err
+	}
+	if got, err := ask("count"); err != nil || got != `{"calls":1}` {
+		t.Fatalf("count: %s %v", got, err)
+	}
+	if got, err := ask("exit"); err == nil {
+		t.Fatalf("exit: %s", got)
+	}
+	if got, err := ask("count"); err != nil || got != `{"calls":1}` {
+		t.Errorf("after the engine closed itself: %s %v (want a new engine)", got, err)
+	}
+	if got, err := ask("count"); err != nil || got != `{"calls":2}` {
+		t.Errorf("the new engine is kept: %s %v", got, err)
+	}
+}
+
+func TestOnlyTheServersEndCancels(t *testing.T) {
+	l := newLogs()
+	a, err := New(standIn(), Host{}, l.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), guard)
+	defer cancel()
+	if r, err := a.Answer(ctx, "count", json.RawMessage(`{}`)); err != nil || string(r) != `{"calls":1}` {
+		t.Fatalf("count: %s %v", r, err)
+	}
+	// the server's context ends while a calculation runs: the calculation ends at once
+	end, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() {
+		_, err := a.Answer(end, "spin", json.RawMessage(`{}`))
+		done <- err
+	}()
+	l.waitFor(t, "spinning")
+	stop()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("spin: %v", err)
+		}
+	case <-time.After(guard):
+		t.Fatal("the cancelled calculation did not end")
+	}
+	// the engine started again with the modules: their state is new, and questions are answered
+	if r, err := a.Answer(ctx, "count", json.RawMessage(`{}`)); err != nil || string(r) != `{"calls":1}` {
+		t.Errorf("after the cancel: %s %v", r, err)
+	}
+}
+
+func TestClosedAnalysisRefuses(t *testing.T) {
+	a, err := New(standIn(), Host{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Tools(); err != nil {
+		t.Fatal(err)
+	}
+	a.Close()
+	a.Close()
+	if _, err := a.Answer(context.Background(), "count", json.RawMessage(`{}`)); err == nil {
+		t.Error("an answer after Close")
+	}
+}
+
+func TestTheSaveFileIsOpenedSharedForReadingOnly(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "CarSetupsDataSaveSlot.sav")
+	if err := os.WriteFile(p, fakeSave, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := openShared(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	// while it is open, the game can write it, rename it and delete it (os.Open would refuse the last two). Replacing it
+	// by renaming another file over it is refused by Windows while any handle is open, shared or not: the file is open
+	// only while it is read.
+	if err := os.WriteFile(p, append([]byte{}, fakeSave...), 0o644); err != nil {
+		t.Errorf("writing while it is open: %v", err)
+	}
+	moved := filepath.Join(dir, "moved.sav")
+	if err := os.Rename(p, moved); err != nil {
+		t.Errorf("renaming while it is open: %v", err)
+	}
+	if err := os.Remove(moved); err != nil {
+		t.Errorf("deleting while it is open: %v", err)
+	}
+	if _, err := f.Write([]byte("x")); err == nil {
+		t.Error("the handle can write")
+	}
+	if _, err := openShared(filepath.Join(dir, "missing.sav")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing: %v", err)
+	}
+}
+
+func TestSaveBytes(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "CarSetupsDataSaveSlot.sav")
+	a, err := New(standIn(), Host{SaveFile: p}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if b := a.saveBytes(); b != nil {
+		t.Errorf("missing: %d bytes", len(b))
+	}
+	os.WriteFile(p, fakeSave, 0o644)
+	if b := a.saveBytes(); string(b) != string(fakeSave) {
+		t.Errorf("there: %q", b)
+	}
+	big := append(append([]byte{}, fakeSave...), make([]byte, 16<<20)...)
+	os.WriteFile(p, big, 0o644)
+	if b := a.saveBytes(); b != nil {
+		t.Errorf("too large: %d bytes", len(b))
+	}
+	os.Remove(p)
+	os.Mkdir(p, 0o755) // a folder where the file should be
+	if b := a.saveBytes(); b != nil {
+		t.Errorf("a folder: %d bytes", len(b))
+	}
+}
+
+func TestCars(t *testing.T) {
+	a, err := New(os.DirFS("../../site"), Host{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if len(a.cars) < 20 {
+		t.Errorf("cars: %v", a.cars)
+	}
+	for _, c := range a.cars {
+		if strings.ContainsAny(c, `./\`) || c == "replay-cars" {
+			t.Errorf("not a car: %q", c)
+		}
+	}
+}

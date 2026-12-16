@@ -212,6 +212,12 @@ func (s *server) calculated(tool string, args json.RawMessage, took time.Duratio
 	}
 }
 
+// LogText is logText, for the analysis's own log lines.
+func LogText(err error) string { return logText(err) }
+
+// CutPaths is cutPaths, for text of the analysis that goes to the log.
+func CutPaths(s string) string { return cutPaths(s) }
+
 // logText is err's text for the log, with no folder and no user name in it. Errors with a known structure are taken
 // apart: of a file's path only a run file's name stays, any other is "a file". Then cutPaths treats the whole text.
 func logText(err error) string {

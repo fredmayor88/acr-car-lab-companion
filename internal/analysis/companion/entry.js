@@ -1,0 +1,10 @@
+// The app's way into the site's analysis, served by internal/analysis beside the site's files as companion/entry.js.
+// Go can call only exported functions, so the tools' list comes through one; the host is globalThis.host, where
+// internal/jsengine puts the app's host functions.
+import { TOOLS, answer } from '../js/analysis/tools.js';
+
+/** The tools as the MCP lists them: name, description and the JSON Schema of the arguments. */
+export const tools = () => TOOLS.map(({ name, description, input }) => ({ name, description, input }));
+
+/** The answer of one tool as JSON text. */
+export const ask = (tool, argsJson) => answer(tool, argsJson, globalThis.host);
