@@ -45,7 +45,7 @@ function run(tool, args, host) {
       return { bytes: bytes === null ? null : bytes.length, head: bytes === null ? null : String.fromCharCode(...bytes.subarray(0, 4)) };
     }
     case 'car': {
-      const car = host.carData(args.slug), setups = host.setups(args.slug);
+      const car = host.carData(args.slug), setups = car?.data?.setups ?? null;
       return {
         slug: args.slug,
         known: car !== null,

@@ -31,7 +31,6 @@ func (a *Analysis) hostFuncs() map[string]jsengine.HostFunc {
 		"runBytes":  a.hostRunBytes,
 		"cars":      func([]json.RawMessage) (any, error) { return a.cars, nil },
 		"carData":   a.hostCarData,
-		"setups":    a.hostSetups,
 		"saveBytes": func([]json.RawMessage) (any, error) { return nilIfEmpty(a.saveBytes()), nil },
 		"log":       a.hostLog,
 	}
@@ -155,26 +154,6 @@ func (a *Analysis) hostCarData(args []json.RawMessage) (any, error) {
 	out = append(out, gearing...)
 	out = append(out, '}')
 	return json.RawMessage(out), nil
-}
-
-// hostSetups: host.setups(slug) -> the site's own setups of the car (the setups list of setups-data/<slug>.json), or
-// null for a car the site does not have.
-func (a *Analysis) hostSetups(args []json.RawMessage) (any, error) {
-	slug := a.slugArg(args)
-	if slug == "" {
-		return nil, nil
-	}
-	b, err := fs.ReadFile(a.site, "setups-data/"+slug+".json")
-	if err != nil {
-		return nil, hostError("car-data", "The car's data could not be read.")
-	}
-	var data struct {
-		Setups json.RawMessage `json:"setups"`
-	}
-	if json.Unmarshal(b, &data) != nil || len(data.Setups) == 0 || data.Setups[0] != '[' {
-		return nil, hostError("car-data", "The car's data could not be read.")
-	}
-	return data.Setups, nil
 }
 
 // keptSave is the save file as it was last read: its time and size, and its bytes (nil when it was no setups save).
