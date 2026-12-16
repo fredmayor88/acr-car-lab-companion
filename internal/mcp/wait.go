@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -16,10 +17,19 @@ type result struct {
 	err    error
 }
 
-// panicError is a panic inside the analysis, turned into an error.
-type panicError struct{ value any }
+// panicError is a panic inside the analysis, turned into an error, with the stack where it happened.
+type panicError struct {
+	value any
+	stack []byte
+}
 
 func (e *panicError) Error() string { return fmt.Sprintf("panic: %v", e.value) }
+
+// Unwrap gives the value when it is an error.
+func (e *panicError) Unwrap() error {
+	err, _ := e.value.(error)
+	return err
+}
 
 // works keeps the calculations the calls started. A calculation goes on when its call stops waiting for it; the next
 // call with the same tool and arguments joins it, or takes its result. A result is given once (to every call waiting
@@ -169,7 +179,7 @@ func (ws *works) finish(w *work, r result) {
 func (ws *works) safeRun(tool string, args json.RawMessage) (r result) {
 	defer func() {
 		if v := recover(); v != nil {
-			r = result{err: &panicError{value: v}}
+			r = result{err: &panicError{value: v, stack: debug.Stack()}}
 		}
 	}()
 	answer, err := ws.run(ws.ctx, tool, args)

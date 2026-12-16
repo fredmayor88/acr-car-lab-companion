@@ -10,12 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
+	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/runs"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -72,7 +74,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 	}
 	tools, err := toolsOf(o.Analysis)
 	if err != nil {
-		logf("mcp could not start: the tools could not be read: %s", withoutFolders(err.Error()))
+		logf("mcp could not start: the tools could not be read: %s", logText(err))
 		return fmt.Errorf("mcp: the tools could not be read: %w", err)
 	}
 
@@ -98,7 +100,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 			Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: &no, OpenWorldHint: &no},
 		}, s.call)
 		if err != nil {
-			logf("mcp could not start: tool %s: %s", t.Name, withoutFolders(err.Error()))
+			logf("mcp could not start: tool %s: %s", t.Name, logText(err))
 			return fmt.Errorf("mcp: tool %s: %w", t.Name, err)
 		}
 	}
@@ -118,7 +120,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 	case ctx.Err() != nil:
 		logf("mcp ended: stopped")
 	case err != nil:
-		logf("mcp ended: %s", withoutFolders(err.Error()))
+		logf("mcp ended: %s", logText(err))
 	default:
 		logf("mcp ended: the input closed")
 	}
@@ -188,7 +190,21 @@ func (s *server) calculated(tool string, args json.RawMessage, took time.Duratio
 	what := tool + runNames(args)
 	switch {
 	case r.err != nil:
-		s.logf("calculation %s took %s: failed: %s", what, took.Round(time.Millisecond), withoutFolders(r.err.Error()))
+		s.logf("calculation %s took %s: failed: %s", what, took.Round(time.Millisecond), logText(r.err))
+		var p *panicError
+		if errors.As(r.err, &p) {
+			// the stack's function names help; its lines with the build's paths are cut, and its argument values
+			// (raw memory words, which can hold pieces of text) are left out
+			for _, line := range strings.Split(cutPaths(string(p.stack)), "\n") {
+				line = strings.TrimSpace(line)
+				if i := strings.LastIndexByte(line, '('); i >= 0 && strings.HasSuffix(line, ")") && strings.Contains(line[i:], "0x") {
+					line = line[:i] + "(...)"
+				}
+				if line != "" && line != "[path removed]" { // a file line says nothing more then
+					s.logf("  %s", line)
+				}
+			}
+		}
 	case isErrorAnswer(r.answer):
 		s.logf("calculation %s took %s: error answer", what, took.Round(time.Millisecond))
 	default:
@@ -196,82 +212,71 @@ func (s *server) calculated(tool string, args json.RawMessage, took time.Duratio
 	}
 }
 
-// withoutFolders removes the Windows paths in s (C:\..., C:/..., \\server\..., \\?\C:\..., //server/...,
-// file:///C:/...) and keeps only their file names: the log holds no folder and no user name. Where a path ends is not
-// always clear, and then too much goes rather than too little: a path ends at a byte no Windows name holds (a ':'
-// before a separator is a drive, and stays within the path), at a space before another path, and at a closing bracket
-// or quote that no further folder follows. Of its last part only the name of a file of a type the app uses stays: a
-// folder, such as a user's, can have a dot in its name too.
-func withoutFolders(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		if !pathStarts(s, i) {
-			b.WriteByte(s[i])
-			i++
-			continue
-		}
-		end := pathEnd(s, i)
-		path := s[i:end]
-		cut := strings.LastIndexAny(path, `\/`) + 1
-		name := fileNamePart.FindString(path[cut:])
-		b.WriteString(name)
-		if i = end; name != "" {
-			i = i - len(path) + cut + len(name) // what follows the file name is text again
-		}
+// logText is err's text for the log, with no folder and no user name in it. Errors with a known structure are taken
+// apart: of a file's path only a run file's name stays, any other is "a file". Then cutPaths treats the whole text.
+func logText(err error) string {
+	msg := err.Error()
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		msg = strings.Replace(msg, pe.Error(), pe.Op+" "+fileOf(pe.Path)+": "+errText(pe.Err), 1)
 	}
-	return b.String()
+	var le *os.LinkError
+	if errors.As(err, &le) {
+		msg = strings.Replace(msg, le.Error(), le.Op+" "+fileOf(le.Old)+" "+fileOf(le.New)+": "+errText(le.Err), 1)
+	}
+	var se *os.SyscallError
+	if errors.As(err, &se) {
+		msg = strings.Replace(msg, se.Error(), se.Syscall+": "+errText(se.Err), 1)
+	}
+	return cutPaths(msg)
 }
 
-// fileNamePart is the name of a file of a type the app uses, at the start of a path's last part.
-var fileNamePart = regexp.MustCompile(`(?i)^.*?\.(?:acrdrive(?:\.gz)?|gz|js|mjs|json|sav|txt|log)\b`)
-
-// pathStarts tells whether a path starts at s[i]: a drive, or two separators.
-func pathStarts(s string, i int) bool {
-	at := func(k int) byte {
-		if k >= 0 && k < len(s) {
-			return s[k]
-		}
-		return 0
+func errText(err error) string {
+	if err == nil {
+		return ""
 	}
-	switch prev := at(i - 1); {
-	case isLetter(s[i]) && at(i+1) == ':' && isSeparator(at(i+2)):
-		return !isWordByte(prev)
-	case s[i] == '\\' && at(i+1) == '\\':
-		return true
-	case s[i] == '/' && at(i+1) == '/':
-		// not the "://" of an address, and not "//C:/", where the drive starts the path
-		return prev != ':' && !isWordByte(prev) && !(isLetter(at(i+2)) && at(i+3) == ':')
-	}
-	return false
+	return err.Error()
 }
 
-// pathEnd gives the end of the path that starts at s[i].
-func pathEnd(s string, i int) int {
-	k := i + 2 // past the drive's ':', or the two separators
-	for ; k < len(s); k++ {
-		switch c := s[k]; {
-		case c == ':' && (k+1 == len(s) || !isSeparator(s[k+1])), // ":\" is a drive within: it is removed too
-			strings.IndexByte("*?\"<>|\r\n", c) >= 0,
-			c == ' ' && k+1 < len(s) && pathStarts(s, k+1),
-			strings.IndexByte(")]}'`", c) >= 0 && !folderFollows(s[k+1:]):
+// fileOf gives a run file's name without its folders, and "a file" for any other path.
+func fileOf(path string) string {
+	name := path[strings.LastIndexAny(path, `\/`)+1:]
+	if len(name) > len(runs.Ext) && strings.EqualFold(name[len(name)-len(runs.Ext):], runs.Ext) {
+		return name
+	}
+	return "a file"
+}
+
+// cutPaths replaces, in each line of s, everything from the first place where a path starts to the end of the line
+// with "[path removed]". A path starts at a drive letter followed by ':' and a separator, at two separators in a row
+// (so an address such as https://... is cut too), or at a separator followed by "Users" in any letter case. Where a
+// path ends cannot be told safely in free text, so nothing after its start is kept.
+func cutPaths(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		if k := pathStart(line); k >= 0 {
+			lines[i] = line[:k] + "[path removed]"
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// pathStart gives where the first path in line starts, or -1.
+func pathStart(line string) int {
+	for k := 0; k+1 < len(line); k++ {
+		c, next := line[k], line[k+1]
+		switch {
+		case isLetter(c) && next == ':' && k+2 < len(line) && isSeparator(line[k+2]),
+			isSeparator(c) && isSeparator(next),
+			isSeparator(c) && len(line) >= k+6 && strings.EqualFold(line[k+1:k+6], "users"):
 			return k
 		}
 	}
-	return k
-}
-
-// folderFollows tells whether rest, up to its first white space, holds a separator: a bracket or quote before it is
-// part of a name.
-func folderFollows(rest string) bool {
-	if w := strings.IndexAny(rest, " \t\r\n"); w >= 0 {
-		rest = rest[:w]
-	}
-	return strings.ContainsAny(rest, `\/`)
+	return -1
 }
 
 func isSeparator(c byte) bool { return c == '\\' || c == '/' }
 func isLetter(c byte) bool    { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
-func isWordByte(c byte) bool  { return isLetter(c) || '0' <= c && c <= '9' || c == '_' }
 
 func whyEnded(cause error) string {
 	switch {
@@ -315,7 +320,7 @@ func runNames(args json.RawMessage) string {
 	add = func(v any) {
 		switch v := v.(type) {
 		case string:
-			if strings.HasSuffix(strings.ToLower(v), ".acrdrive") {
+			if len(v) > len(runs.Ext) && strings.EqualFold(v[len(v)-len(runs.Ext):], runs.Ext) {
 				names = append(names, v[strings.LastIndexAny(v, `\/:`)+1:])
 			}
 		case []any:

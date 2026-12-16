@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -419,78 +421,105 @@ func TestGoErrorDoesNotReachTheClient(t *testing.T) {
 	if !res.IsError || textOf(t, res) != wantFailed {
 		t.Fatalf("error %v, %q", res.IsError, textOf(t, res))
 	}
-	s.logs.waitFor(t, "calculation measure", "failed: open x.acrdrive: Access is denied.")
+	s.logs.waitFor(t, "calculation measure", "failed: open [path removed]")
 	if all := s.logs.all(); strings.Contains(all, "Somebody") || strings.Contains(all, `\`) {
 		t.Fatalf("the log holds a folder:\n%s", all)
 	}
 }
 
-func TestWithoutFolders(t *testing.T) {
+func TestCutPaths(t *testing.T) {
+	const cut = "[path removed]"
 	for in, want := range map[string]string{
-		`open C:\Users\Some Body\Documents\acr-recordings\x y.acrdrive: Access is denied.`: `open x y.acrdrive: Access is denied.`,
-		`read d:/runs/a.acrdrive: EOF`: `read a.acrdrive: EOF`,
-		`stat C:\: no`:                 `stat : no`,
-		`no path here: 1:2`:            `no path here: 1:2`,
-		// a path that ends at a folder loses that folder too
-		`stat C:\Users\Somebody: x`:                         `stat : x`,
-		`stat C:\Users\Some Body: x`:                        `stat : x`,
-		`stat C:\Users\some.body: x`:                        `stat : x`,
-		`open C:\Users\Somebody\Documents\acr-recordings`:   `open `,
-		`open C:/Users/Somebody/Documents: x`:               `open : x`,
-		`list \\server\share\Somebody\Runs`:                 `list `,
-		`list \\server\share\Somebody\Runs\a b.acrdrive: x`: `list a b.acrdrive: x`,
-		`list //server/share/Somebody/Runs: x`:              `list : x`,
-		`open C:\Users\Somebody\x.acrdrive failed`:          `open x.acrdrive failed`,
-		`copy C:\a\x.acrdrive C:\Users\Somebody: x`:         `copy x.acrdrive : x`,
-		`escaped "C:\\Users\\Somebody\\x.acrdrive.gz"`:      `escaped "x.acrdrive.gz"`,
-		`see https://example.com/a`:                         `see https://example.com/a`,
-		// after a ':', and file:/// addresses of the JavaScript engine
-		`load file:///C:/Users/Somebody/site/js/tools.js: x`: `load file:///tools.js: x`,
-		`error:C:\Users\Somebody\x: x`:                       `error:: x`,
-		`at //C:/Users/Somebody/x: y`:                        `at //: y`,
-		// the text after a path whose end can be seen stays
-		`(C:\Users\Somebody)`:                       `()`,
-		`[C:\Users\Somebody] and more`:              `[] and more`,
-		`'C:\Users\Somebody', 'x'`:                  `'', 'x'`,
-		`'C:\Users\O'Brien\x.acrdrive' failed`:      `'x.acrdrive' failed`,
-		`"C:\Users\Somebody" is missing`:            `"" is missing`,
-		`(C:\Users\Somebody\x.acrdrive) is missing`: `(x.acrdrive) is missing`,
+		`open C:\Users\Some Body\Documents\acr-recordings\x y.acrdrive: Access is denied.`: `open ` + cut,
+		`read d:/runs/a.acrdrive: EOF`:                       `read ` + cut,
+		`stat C:\: no`:                                       `stat ` + cut,
+		`no path here: 1:2, a/b and c\d`:                     `no path here: 1:2, a/b and c\d`,
+		`stat C:\Users\Somebody: x`:                          `stat ` + cut,
+		`stat C:\Users\Some Body: x`:                         `stat ` + cut,
+		`stat C:\Users\some.body: x`:                         `stat ` + cut,
+		`open C:\Users\Somebody\Documents\acr-recordings`:    `open ` + cut,
+		`open C:/Users/Somebody/Documents: x`:                `open ` + cut,
+		`list \\server\share\Somebody\Runs`:                  `list ` + cut,
+		`list //server/share/Somebody/Runs: x`:               `list ` + cut,
+		`copy C:\a\x.acrdrive C:\Users\Somebody: x`:          `copy ` + cut,
+		`escaped "C:\\Users\\Somebody\\x.acrdrive.gz"`:       `escaped "` + cut,
+		`see https://example.com/a`:                          `see http` + cut, // "s:/" reads as a drive: one letter more goes
+		`load file:///C:/Users/Somebody/site/js/tools.js: x`: `load fil` + cut,
+		`error:C:\Users\Somebody\x: x`:                       `error:` + cut,
+		`(C:\Users\Somebody)`:                                `(` + cut,
+		`'C:\Users\O'Brien\x.acrdrive' failed`:               `'` + cut,
+		`stat C:\Users\Somebody failed, see mcp.log`:         `stat ` + cut,
+		`open C:\Users\O'Brien: Access is denied.`:           `open ` + cut,
+		`in \Users\Somebody\x`:                               `in ` + cut,
+		`in /users/somebody`:                                 `in ` + cut,
+		`abC:\x`:                                             `ab` + cut,
+		// each line on its own
+		"first C:\\x\nsecond, no path\n\tC:/Users/Somebody/w/x.go:12 +0x1d\r\nlast": "first " + cut + "\nsecond, no path\n\t" + cut + "\nlast",
 	} {
-		if got := withoutFolders(in); got != want {
-			t.Errorf("withoutFolders(%q) = %q, want %q", in, got, want)
+		if got := cutPaths(in); got != want {
+			t.Errorf("cutPaths(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
 
-// TestWithoutFoldersNeverLeavesTheUserName puts a user folder into many forms of paths and texts around them.
-func TestWithoutFoldersNeverLeavesTheUserName(t *testing.T) {
+func TestLogTextOfStructuredErrors(t *testing.T) {
+	denied := errors.New("Access is denied.")
+	run := `C:\Users\Somebody\Documents\acr-recordings\Stratos 1.acrdrive`
+	for name, c := range map[string]struct {
+		err  error
+		want string
+	}{
+		"run file":       {&fs.PathError{Op: "open", Path: run, Err: denied}, "open Stratos 1.acrdrive: Access is denied."},
+		"capitals":       {&fs.PathError{Op: "open", Path: `D:/Runs/A.ACRDRIVE`, Err: denied}, "open A.ACRDRIVE: Access is denied."},
+		"other file":     {&fs.PathError{Op: "open", Path: `C:\Users\Somebody\x.json`, Err: denied}, "open a file: Access is denied."},
+		"gz is no run":   {&fs.PathError{Op: "open", Path: `C:\Users\Somebody\x.acrdrive.gz`, Err: denied}, "open a file: Access is denied."},
+		"a folder":       {&fs.PathError{Op: "stat", Path: `C:\Users\Somebody`, Err: denied}, "stat a file: Access is denied."},
+		"wrapped":        {fmt.Errorf("reading the run: %w", &fs.PathError{Op: "read", Path: run, Err: io.ErrUnexpectedEOF}), "reading the run: read Stratos 1.acrdrive: unexpected EOF"},
+		"inner path":     {&fs.PathError{Op: "open", Path: run, Err: errors.New(`see C:\Users\Somebody\x`)}, "open Stratos 1.acrdrive: see [path removed]"},
+		"link":           {&os.LinkError{Op: "rename", Old: run, New: `C:\Users\Somebody\tmp\x.part`, Err: denied}, "rename Stratos 1.acrdrive a file: Access is denied."},
+		"syscall":        {fmt.Errorf("x: %w", os.NewSyscallError("CreateFile", errors.New(`bad C:\Users\Somebody`))), "x: CreateFile: bad [path removed]"},
+		"plain text":     {errors.New(`stat C:\Users\Somebody failed, see mcp.log`), "stat [path removed]"},
+		"panic of error": {&panicError{value: &fs.PathError{Op: "open", Path: run, Err: denied}}, "panic: open Stratos 1.acrdrive: Access is denied."},
+	} {
+		if got := logText(c.err); got != c.want {
+			t.Errorf("%s: logText = %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// TestCutPathsNeverLeavesTheUserName puts a user folder into many forms of paths and texts around them, and checks that
+// no word of the user name remains.
+func TestCutPathsNeverLeavesTheUserName(t *testing.T) {
 	type sep struct{ s, name string }
 	seps := []sep{{`\`, "backslash"}, {`/`, "slash"}, {`\\`, "doubled backslash"}}
-	users := []string{"Somebody", "Somebody Else", "somebody.else", "Somebody (2)"}
+	users := map[string][]string{
+		"Somebody": {"somebody"}, "Some Body": {"some", "body"}, "O'Brien": {"brien"}, "some.body": {"some", "body"},
+		"Somebody (2)": {"somebody"},
+	}
 	tails := []string{"", "Documents", "Documents/acr-recordings", "x.acrdrive", "Documents/a b.acrdrive.gz", "AppData/Local/acr"}
 	before := []string{"", " ", ":", "=", "(", `"`, "'", "[", "open ", "error:", "path=", "file:///"}
-	after := []string{"", ")", `"`, "'", "]", ": x", " is missing", ", next", "\n", ")/more"}
+	after := []string{"", ")", `"`, "'", "]", ": x", " is missing", ", next", " failed, see mcp.log", "\n", ")/more"}
 	n := 0
 	for _, sp := range seps {
 		j := func(parts ...string) string { return strings.ReplaceAll(strings.Join(parts, "/"), "/", sp.s) }
-		for _, user := range users {
+		for user, words := range users {
 			for _, tail := range tails {
 				paths := []string{
 					j("C:", "Users", user, tail), j("c:", "Users", user, tail), j("D:", "Users", user, tail),
 					j("", "", "server", "share", "Users", user, tail), j("", "", "?", "C:", "Users", user, tail),
-					j("", "", "server", "share", user, tail), j("C:", "Data", user, tail),
+					j("", "", "server", "share", user, tail), j("C:", "Data", user, tail), j("", "Users", user, tail),
 				}
 				for _, path := range paths {
 					path = strings.TrimSuffix(path, sp.s) // no tail: the path ends at the user folder
 					for _, b := range before {
-						if strings.HasPrefix(path, "//") && strings.HasSuffix(b, ":") {
-							continue // "://" is an address's, by design (as https://), not a network path
-						}
 						for _, a := range after {
 							for _, text := range []string{b + path + a, "x " + b + path + a + " y", b + path + a + " " + b + path + a} {
 								n++
-								if got := withoutFolders(text); strings.Contains(strings.ToLower(got), "somebody") {
-									t.Fatalf("%s: withoutFolders(%q) = %q", sp.name, text, got)
+								got := strings.ToLower(cutPaths(text))
+								for _, w := range words {
+									if strings.Contains(got, w) {
+										t.Fatalf("%s: cutPaths(%q) = %q holds %q", sp.name, text, got, w)
+									}
 								}
 							}
 						}
@@ -516,6 +545,12 @@ func TestPanicIsAnErrorAndTheServerGoesOn(t *testing.T) {
 		t.Fatalf("error %v, %q", res.IsError, textOf(t, res))
 	}
 	s.logs.waitFor(t, "calculation measure", "panic", "index out of range")
+	// the stack: function names stay, the build's paths go
+	s.logs.waitFor(t, "TestPanicIsAnErrorAndTheServerGoesOn")
+	if all := s.logs.all(); strings.Contains(all, ".go:") || strings.Contains(all, ":/") || strings.Contains(all, `:\`) ||
+		strings.Contains(all, "0x") {
+		t.Fatalf("the log holds a path:\n%s", all)
+	}
 	res = call(t, s, "list_runs", `{}`)
 	if res.IsError {
 		t.Fatal("the next call failed")
