@@ -175,14 +175,17 @@ func (a *Analysis) call(ctx context.Context, e *jsengine.Engine, fn string, args
 	return r, err
 }
 
-// drop forgets e, which closed itself or stayed idle, and closes it: the next question gets a new engine.
-func (a *Analysis) drop(e *jsengine.Engine) {
+// drop forgets e, which closed itself or stayed idle, and closes it: the next question gets a new engine. It reports
+// whether it did: not when e is no longer the engine, or Close came first.
+func (a *Analysis) drop(e *jsengine.Engine) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.eng == e && !a.closed {
-		a.eng = nil
-		e.Close() // closed already: this returns at once
+	if a.eng != e || a.closed {
+		return false
 	}
+	a.eng = nil
+	e.Close() // one that closed itself returns at once
+	return true
 }
 
 // begin waits for the turn to answer; end gives it back.
@@ -231,7 +234,9 @@ func (a *Analysis) closeIfIdle() {
 		return
 	}
 	a.mu.Unlock()
-	a.drop(e)
+	if !a.drop(e) {
+		return // Close came first: nothing to log, nothing to hand back
+	}
 	// The engine's own memory goes back as it closes; what the Go side held for it (tens of MB after a long run) would
 	// stay until a collection, which nothing triggers while no question comes, and go back to Windows slowly after it.
 	debug.FreeOSMemory()

@@ -929,3 +929,30 @@ func TestTheEngineIsClosedWhenIdle(t *testing.T) {
 		t.Errorf("after Close: %d closings logged", n)
 	}
 }
+
+// drop closes only the engine in use, and not after Close: closeIfIdle logs and hands memory back only when it did.
+func TestDropReportsWhetherItClosed(t *testing.T) {
+	a, err := New(standIn(), Host{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	e, err := a.engine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.drop(e) {
+		t.Error("the engine in use was not dropped")
+	}
+	if a.drop(e) {
+		t.Error("dropped twice")
+	}
+	e, err = a.engine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Close()
+	if a.drop(e) {
+		t.Error("dropped after Close")
+	}
+}
