@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, dir, content string) {
@@ -457,5 +458,56 @@ func TestLoad060FileKeepsItsKeys(t *testing.T) {
 	write(t, dir, string(b))
 	if s, err := Load(dir); err != nil || s != (Settings{KeepMinutes: 45, RunsDir: d, Language: "ja"}) {
 		t.Fatalf("%+v, %v", s, err)
+	}
+}
+
+// holdSettings opens settings.json as a program that reads it does, and closes it after d.
+func holdSettings(t *testing.T, dir string, d time.Duration) chan struct{} {
+	t.Helper()
+	f, err := os.Open(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan struct{})
+	go func() {
+		time.Sleep(d)
+		f.Close()
+		close(closed)
+	}()
+	return closed
+}
+
+func TestSaveWaitsForAShortReader(t *testing.T) {
+	dir := t.TempDir()
+	if err := Save(dir, Settings{KeepMinutes: 30}); err != nil {
+		t.Fatal(err)
+	}
+	closed := holdSettings(t, dir, 60*time.Millisecond)
+	if err := Save(dir, Settings{KeepMinutes: 45}); err != nil {
+		t.Fatalf("Save while a reader held the file for 60 ms: %v", err)
+	}
+	<-closed
+	if s, err := Load(dir); err != nil || s.KeepMinutes != 45 {
+		t.Fatalf("%+v, %v", s, err)
+	}
+}
+
+func TestSaveFailsAsBeforeWhileTheFileIsHeld(t *testing.T) {
+	dir := t.TempDir()
+	if err := Save(dir, Settings{KeepMinutes: 30}); err != nil {
+		t.Fatal(err)
+	}
+	closed := holdSettings(t, dir, 500*time.Millisecond)
+	err := Save(dir, Settings{KeepMinutes: 45})
+	<-closed
+	if err == nil {
+		t.Fatal("no error while the file was held the whole time")
+	}
+	if s, _ := Load(dir); s.KeepMinutes != 30 {
+		t.Errorf("the file changed: %+v", s)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Errorf("%d entries in the folder, want only %s", len(entries), FileName)
 	}
 }

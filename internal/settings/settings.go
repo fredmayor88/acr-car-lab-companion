@@ -1,5 +1,5 @@
 // Package settings reads and writes the program's settings file, settings.json in the program's
-// own folder. It makes no Windows calls.
+// own folder. It makes no Windows calls of its own.
 package settings
 
 import (
@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/lang"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/renameover"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/telemetry"
 )
 
@@ -146,7 +147,8 @@ func Save(dir string, s Settings) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(tmp.Name(), filepath.Join(dir, FileName))
+		// tried again for a moment while another process (the MCP server reads it at every call) has it open
+		err = renameover.Rename(tmp.Name(), filepath.Join(dir, FileName))
 	}
 	if err != nil {
 		os.Remove(tmp.Name())

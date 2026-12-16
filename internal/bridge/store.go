@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/renameover"
 )
 
 const SaveName = "CarSetupsDataSaveSlot.sav"
@@ -121,7 +123,8 @@ func (s *Store) Replace(data []byte, ifMatch string) (etag, backup string, err e
 		os.Remove(tmpName)
 		return "", "", fmt.Errorf("write temporary file: %w", werr)
 	}
-	if err := os.Rename(tmpName, s.savePath()); err != nil {
+	// tried again for a moment while another program (the MCP server, the game) has the save open
+	if err := renameover.Rename(tmpName, s.savePath()); err != nil {
 		os.Remove(tmpName)
 		return "", "", fmt.Errorf("replace save file: %w", err)
 	}

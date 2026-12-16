@@ -270,3 +270,52 @@ func TestReplaceLeavesEverythingWhenSaveCannotBeReplaced(t *testing.T) {
 		t.Fatalf("SaveDir holds %s, want exactly the save", strings.Join(names, ", "))
 	}
 }
+
+// holdSave opens the save as a program that reads it does, and closes it after d.
+func holdSave(t *testing.T, p string, d time.Duration) chan struct{} {
+	t.Helper()
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan struct{})
+	go func() {
+		time.Sleep(d)
+		f.Close()
+		close(closed)
+	}()
+	return closed
+}
+
+func TestReplaceWaitsForAShortReader(t *testing.T) {
+	s := newStore(t)
+	old := validSave("old")
+	p := writeSave(t, s, old)
+	closed := holdSave(t, p, 60*time.Millisecond)
+	if _, _, err := s.Replace(validSave("new"), ETag(old)); err != nil {
+		t.Fatalf("Replace while a reader held the file for 60 ms: %v", err)
+	}
+	<-closed
+	if string(mustRead(t, p)) != string(validSave("new")) {
+		t.Fatal("the save was not replaced")
+	}
+}
+
+func TestReplaceFailsAsBeforeWhileTheFileIsHeld(t *testing.T) {
+	s := newStore(t)
+	old := validSave("old")
+	p := writeSave(t, s, old)
+	closed := holdSave(t, p, 500*time.Millisecond)
+	_, _, err := s.Replace(validSave("new"), ETag(old))
+	<-closed
+	if err == nil {
+		t.Fatal("no error while the save was held the whole time")
+	}
+	if string(mustRead(t, p)) != string(old) {
+		t.Fatal("save changed")
+	}
+	entries, _ := os.ReadDir(s.SaveDir)
+	if len(entries) != 1 {
+		t.Fatalf("SaveDir holds %d entries, want exactly the save", len(entries))
+	}
+}
