@@ -74,8 +74,13 @@ type Texts struct {
 	HowToTurnOn            string // the checkbox's name (EnableMCP)
 	HowToAdd               string
 	HowToRestart           string
+	HowToAsk               string
+	HowToPrompt1           string // an example question, in the language
+	HowToPrompt2           string // an example question, in the language
 	HowToChatGPT           string
+	HowToChatGPTFields     string
 	HowToClaudeDesktop     string
+	HowToClaudeDesktopFile string
 	HowToClaudeDesktopNote string
 	HowToClaudeCode        string
 	HowToOther             string

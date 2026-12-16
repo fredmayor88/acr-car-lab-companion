@@ -15,16 +15,23 @@ const wantEnglish = `How to connect ACR Setup Studio Companion to your AI progra
 
 1. Turn on "Enable MCP (experimental)" in the companion's tray menu.
 2. Add the companion to your AI program, as below.
-3. Restart the AI program and ask it about one of your saved runs.
+3. Close the AI program completely and start it again.
+4. Ask it about your saved runs. For example:
+
+Use acr-setup-studio. Look at my newest saved run. Where did the wheels lock or spin, and where did the suspension hit its stops?
+
+Use acr-setup-studio. Compare my two newest runs on the same stage. Where was I faster, and what did I do differently there?
 
 ChatGPT desktop app
-Settings > MCP servers > Add server. Choose STDIO.
+Settings > Plugins (under Integrations) > Add > MCP server.
+Choose STDIO, fill in these fields and save:
 Name: acr-setup-studio
-Command: C:\Program Files\ACR\acr-setup-studio-companion.exe
-Argument: --mcp
+Command to launch: C:\Program Files\ACR\acr-setup-studio-companion.exe
+Arguments: --mcp
 
 Claude Desktop
-Settings > Developer > Edit Config. Put this in the file claude_desktop_config.json:
+Settings > Desktop app > Extensions > Edit config. In some versions: Settings > Developer > Edit config.
+This shows the file claude_desktop_config.json. Close Claude, open the file in Notepad and put this in it:
 {
   "mcpServers": {
     "acr-setup-studio": {
@@ -33,7 +40,7 @@ Settings > Developer > Edit Config. Put this in the file claude_desktop_config.j
     }
   }
 }
-If the file already has "mcpServers", add only the "acr-setup-studio" part to it.
+If the file already has other content, keep it and add only the "mcpServers" part. If it already has "mcpServers", add only the "acr-setup-studio" part to it.
 
 Claude Code
 Run this in a terminal:
