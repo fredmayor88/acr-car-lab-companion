@@ -41,7 +41,7 @@ func TestTheFileFitsTheLinkedModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, goversion, err := goEnv(root)
+	goversion, err := GoVersion(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,8 +60,51 @@ func TestTheFileFitsTheLinkedModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if made != text {
+	// The standard library's texts come from the Go installed here, which may be newer than the one go.mod names:
+	// they are compared without that entry, which only has to have both files.
+	if withoutStd(made) != withoutStd(text) {
 		t.Fatalf("%s is not what the command writes now: run go run ./tools/licenses in the top folder", File)
+	}
+	std := stdEntry(text)
+	for _, name := range []string{"---- LICENSE ----", "---- PATENTS ----", "The Go Authors"} {
+		if !strings.Contains(std, name) {
+			t.Errorf("the Go standard library's entry has no %q", name)
+		}
+	}
+}
+
+// stdEntry is the Go standard library's entry, from its name to the next entry.
+func stdEntry(text string) string {
+	from := strings.Index(text, "\nName: Go standard library\n")
+	if from < 0 {
+		return ""
+	}
+	to := strings.Index(text[from:], "\n"+rule+"\n")
+	if to < 0 {
+		return text[from:]
+	}
+	return text[from : from+to]
+}
+
+func withoutStd(text string) string { return strings.Replace(text, stdEntry(text), "", 1) }
+
+// The Go version comes from go.mod: its toolchain line, else its go line.
+func TestGoVersion(t *testing.T) {
+	for mod, want := range map[string]string{
+		"module x\n\ngo 1.27.4\n":                             "go1.27.4",
+		"module x\r\n\r\ngo 1.27.4\r\ntoolchain go1.27.6\r\n": "go1.27.6",
+		"module x\ntoolchain go1.28.0\ngo 1.27\n":             "go1.28.0",
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := GoVersion(dir); err != nil || got != want {
+			t.Errorf("%q: %q, %v; want %q", mod, got, err, want)
+		}
+	}
+	if _, err := GoVersion(t.TempDir()); err == nil {
+		t.Error("no go.mod: no error")
 	}
 }
 
@@ -71,7 +114,7 @@ func TestNoPathInTheFile(t *testing.T) {
 	if m := regexp.MustCompile(`(?i)\b[a-z]:[\\/]|\\users\\|/users/|/home/`).FindString(text); m != "" {
 		t.Fatalf("a path in %s: %q", File, m)
 	}
-	goroot, _, err := goEnv(root)
+	goroot, err := goRoot(root)
 	if err != nil {
 		t.Fatal(err)
 	}

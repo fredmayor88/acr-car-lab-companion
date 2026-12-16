@@ -86,7 +86,11 @@ func Make(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	goroot, goversion, err := goEnv(root)
+	goroot, err := goRoot(root)
+	if err != nil {
+		return "", err
+	}
+	goversion, err := GoVersion(root)
 	if err != nil {
 		return "", err
 	}
@@ -168,18 +172,38 @@ func Linked(root string) ([]Module, error) {
 	return mods, nil
 }
 
-func goEnv(root string) (goroot, goversion string, err error) {
-	cmd := exec.Command("go", "env", "GOROOT", "GOVERSION")
+// goRoot is the Go installation whose LICENSE and PATENTS the file gets. They are the same in every Go version.
+func goRoot(root string) (string, error) {
+	cmd := exec.Command("go", "env", "GOROOT")
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
-		return "", "", fmt.Errorf("go env: %w", err)
+		return "", fmt.Errorf("go env: %w", err)
 	}
-	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(out), "\r\n", "\n")), "\n")
-	if len(lines) != 2 {
-		return "", "", fmt.Errorf("go env gave %q", out)
+	return strings.TrimSpace(string(out)), nil
+}
+
+// goModLine finds go.mod's toolchain and go lines.
+var goModLine = regexp.MustCompile(`(?m)^(toolchain|go)\s+(\S+)\s*$`)
+
+// GoVersion is the Go version go.mod asks for, which the release is built with: its toolchain line, else its go
+// line, as "go1.27.4". The Go installed here may be newer.
+func GoVersion(root string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return "", err
 	}
-	return lines[0], lines[1], nil
+	found := map[string]string{}
+	for _, m := range goModLine.FindAllStringSubmatch(strings.ReplaceAll(string(b), "\r\n", "\n"), -1) {
+		found[m[1]] = m[2]
+	}
+	if v := found["toolchain"]; v != "" {
+		return v, nil // already "go1.x.y"
+	}
+	if v := found["go"]; v != "" {
+		return "go" + v, nil
+	}
+	return "", errors.New("go.mod has no toolchain or go line")
 }
 
 // entryOf gives a module's entry: the licence files of its top folder, and those of a folder below that holds a
