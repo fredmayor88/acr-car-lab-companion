@@ -400,17 +400,32 @@ const maxLine = sdk.DefaultMaxLineLength
 
 // readLines passes the lines of in to pw, the library's input. A line that is not a JSON-RPC message would end the
 // library's session, so it is answered on out with a JSON-RPC error and skipped; one without a method (a response,
-// or shaped like one) is skipped without an answer. Empty lines are skipped.
+// or shaped like one) is skipped without an answer. Empty lines are skipped. So is a batch, answered with an error,
+// unless the session speaks 2025-03-26, the one protocol version with batches: the library ends the session on a
+// batch in a later version.
 func readLines(in io.Reader, pw *io.PipeWriter, out io.Writer, logf func(string, ...any)) {
 	r := bufio.NewReaderSize(in, 64<<10)
+	initialized, batches := false, false
 	for {
 		line, size, err := readLine(r)
 		if msg := bytes.TrimSpace(line); len(msg) > 0 || size > maxLine {
-			if code := damaged(msg, size); code == noMethod {
+			code := damaged(msg, size)
+			if code == 0 && msg[0] == '[' && !batches {
+				code = jsonrpc.CodeInvalidRequest
+				logf("mcp: a batch on the input was refused: the session's protocol version has none")
+			} else if code != 0 && code != noMethod {
+				logf("mcp: a damaged line on the input was skipped (%d bytes)", size)
+			}
+			if code == 0 && !initialized {
+				// the session speaks 2025-03-26 when its first initialize asks for it: the library takes that version
+				if version, ok := initializeVersion(msg); ok {
+					initialized, batches = true, version == batchVersion
+				}
+			}
+			if code == noMethod {
 				// shaped like a response, and a response is never answered
 				logf("mcp: a line without a method on the input was skipped (%d bytes)", size)
 			} else if code != 0 {
-				logf("mcp: a damaged line on the input was skipped (%d bytes)", size)
 				fmt.Fprintf(out, `{"jsonrpc":"2.0","id":null,"error":{"code":%d,"message":%q}}`+"\n", code, errorMessages[code])
 			} else if _, werr := pw.Write(append(msg, '\n')); werr != nil {
 				return // the session ended
@@ -425,6 +440,23 @@ func readLines(in io.Reader, pw *io.PipeWriter, out io.Writer, logf func(string,
 			return
 		}
 	}
+}
+
+// batchVersion is the one protocol version with batches.
+const batchVersion = "2025-03-26"
+
+// initializeVersion gives the protocol version an initialize request asks for; ok is false for any other message.
+func initializeVersion(msg []byte) (version string, ok bool) {
+	var m struct {
+		Method string `json:"method"`
+		Params struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		} `json:"params"`
+	}
+	if msg[0] != '{' || json.Unmarshal(msg, &m) != nil || m.Method != "initialize" {
+		return "", false
+	}
+	return m.Params.ProtocolVersion, true
 }
 
 // readLine reads up to the next line break. size counts all the line's bytes; past maxLine they are not kept.

@@ -876,3 +876,71 @@ func TestNoArgumentsReachTheAnalysisAsAnEmptyObject(t *testing.T) {
 		t.Fatalf("the analysis got %q", args)
 	}
 }
+
+// A batch where the session's protocol has none is answered with an error, and the session goes on.
+func TestBatchWithoutBatchesInTheProtocol(t *testing.T) {
+	for _, version := range []string{"", "2025-06-18", "2025-11-25", "2024-11-05"} {
+		t.Run("version "+version, func(t *testing.T) {
+			r := startRaw(t, Options{Enabled: on, Analysis: &stand{tools: testTools, answer: echo}})
+			batch := `[{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"list_runs","arguments":{}}}]`
+			if version != "" {
+				r.send(t, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"`+version+
+					`","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
+				r.read(t)
+				r.send(t, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+			} else {
+				// before initialize: no protocol yet
+				r.send(t, batch)
+				if got := r.read(t); got != `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}` {
+					t.Fatalf("got %s", got)
+				}
+				r.initialize(t)
+			}
+			r.send(t, batch)
+			if got := r.read(t); got != `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}` {
+				t.Fatalf("got %s", got)
+			}
+			r.send(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_runs","arguments":{}}}`)
+			if got := r.read(t); !strings.Contains(got, `"id":2`) || !strings.Contains(got, `list_runs`) {
+				t.Fatalf("the session did not go on: %s", got)
+			}
+			r.logs.waitFor(t, "batch")
+		})
+	}
+}
+
+// On 2025-03-26 a batch is answered as before.
+func TestBatchOn20250326(t *testing.T) {
+	r := startRaw(t, Options{Enabled: on, Analysis: &stand{tools: testTools, answer: echo}})
+	r.send(t, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
+	if got := r.read(t); !strings.Contains(got, `"2025-03-26"`) {
+		t.Fatalf("initialize: %s", got)
+	}
+	r.send(t, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	r.send(t, `[{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"list_runs","arguments":{}}},`+
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"measure","arguments":{"run":"a.acrdrive"}}}]`)
+	got := r.readAny(t)
+	if !strings.HasPrefix(got, "[") || !strings.Contains(got, `"id":5`) || !strings.Contains(got, `"id":6`) {
+		t.Fatalf("got %s", got)
+	}
+	r.send(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_runs","arguments":{}}}`)
+	if got := r.read(t); !strings.Contains(got, `"id":2`) {
+		t.Fatalf("got %s", got)
+	}
+}
+
+// readAny gives the next line on the output, whatever it is.
+func (r *raw) readAny(t *testing.T) string {
+	t.Helper()
+	select {
+	case line, ok := <-r.lines:
+		if !ok {
+			t.Fatal("the output closed")
+		}
+		t.Logf("server: %s", line)
+		return line
+	case <-time.After(5 * time.Second):
+		t.Fatal("no line on the output")
+		return ""
+	}
+}
