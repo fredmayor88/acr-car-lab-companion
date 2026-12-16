@@ -6,7 +6,7 @@ A small Windows program for [ACR Setup Studio](https://acr-setup-studio.fredmayo
 
 - It runs next to the clock as an icon. If you do not see it, click the small arrow (^) next to the clock. It has no window.
 - It listens only on this PC (127.0.0.1, ports 48620, 48621 and 48622).
-- It answers only the page https://acr-setup-studio.fredmayor.me. Your browser tells the program which site a request comes from, and a site cannot change that. The program refuses requests from every other site.
+- It answers only the page https://acr-setup-studio.fredmayor.me. Your browser tells the program which site a request comes from, and a site cannot change that. The program refuses requests from every other site. The only exception is `/openapi.json`, a description of the app's local addresses for developers. It holds none of your data.
 - It reads and replaces one file of the game: `%LOCALAPPDATA%\acr\Saved\SaveGames\CarSetupsDataSaveSlot.sav`. This is the game's file with your setups.
 - It does not write this file while the game (`acr.exe`) is open.
 - It keeps a backup of this file before every write.
