@@ -45,6 +45,7 @@ type Options struct {
 	// Wait is how long a call waits for its calculation before it answers stillText; 0: 40 s.
 	Wait         time.Duration
 	Instructions string
+	Skills       []Skill // offered through the skills extension; none: no extension and no resources
 }
 
 const (
@@ -78,11 +79,27 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 		return fmt.Errorf("mcp: the tools could not be read: %w", err)
 	}
 
+	skills, err := skillEntries(o.Skills)
+	if err != nil {
+		logf("mcp could not start: %s", logText(err))
+		return err
+	}
+	// the lists never change; no logging capability: the log is a file
+	caps := &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}}
+	if len(skills) > 0 {
+		caps.Resources = &sdk.ResourceCapabilities{}
+		caps.AddExtension(skillsExtension, map[string]any{})
+	}
 	srv := sdk.NewServer(&sdk.Implementation{Name: serverName, Version: o.Version}, &sdk.ServerOptions{
 		Instructions: o.Instructions,
-		// the list never changes; no logging capability: the log is a file
-		Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}},
+		Capabilities: caps,
 	})
+	if len(skills) > 0 {
+		if err := addSkills(srv, o.Skills, skills); err != nil {
+			logf("mcp could not start: %s", logText(err))
+			return err
+		}
+	}
 	s := &server{ctx: ctx, logf: logf, enabled: o.Enabled, wait: o.Wait}
 	if s.wait <= 0 {
 		s.wait = defaultWait

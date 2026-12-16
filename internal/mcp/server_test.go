@@ -145,6 +145,9 @@ type served struct {
 	done chan error
 }
 
+// newClient makes the client start connects.
+var newClient = func() *sdk.Client { return sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil) }
+
 func start(t *testing.T, o Options, version string) *served {
 	t.Helper()
 	inR, inW := io.Pipe()
@@ -157,7 +160,7 @@ func start(t *testing.T, o Options, version string) *served {
 		outW.Close()
 		s.done <- err
 	}()
-	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil)
+	client := newClient()
 	tr := &sdk.IOTransport{
 		Reader: readCloser{io.TeeReader(outR, newTestLog(t, "server:")), outR},
 		Writer: writeCloser{io.MultiWriter(inW, newTestLog(t, "client:")), inW},
