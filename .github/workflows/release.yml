@@ -38,4 +38,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes "" acr-setup-studio-companion.exe acr-setup-studio-companion.exe.sha256
+          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes "" acr-setup-studio-companion.exe acr-setup-studio-companion.exe.sha256 THIRD-PARTY-LICENSES.txt

@@ -173,3 +173,5 @@ The texts are in `internal/lang/texts.go`, one table per language. The languages
 ## Licence
 
 AGPL-3.0. See the `LICENSE` file.
+
+The licences of the libraries it contains are in `THIRD-PARTY-LICENSES.txt`.
