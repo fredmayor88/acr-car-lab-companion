@@ -1,0 +1,144 @@
+package howto
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/lang"
+)
+
+const wantEnglish = `How to connect ACR Setup Studio Companion to your AI program
+
+1. Turn on "Enable MCP (experimental)" in the companion's tray menu.
+2. Add the companion to your AI program, as below.
+3. Restart the AI program and ask it about one of your saved runs.
+
+ChatGPT desktop app
+Settings > MCP servers > Add server. Choose STDIO.
+Name: acr-setup-studio
+Command: C:\Program Files\ACR\acr-setup-studio-companion.exe
+Argument: --mcp
+
+Claude Desktop
+Settings > Developer > Edit Config. Put this in the file claude_desktop_config.json:
+{
+  "mcpServers": {
+    "acr-setup-studio": {
+      "command": "C:\\Program Files\\ACR\\acr-setup-studio-companion.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+If the file already has "mcpServers", add only the "acr-setup-studio" part to it.
+
+Claude Code
+Run this in a terminal:
+claude mcp add --scope user acr-setup-studio -- "C:\Program Files\ACR\acr-setup-studio-companion.exe" --mcp
+
+Other programs
+Any program that can start a local MCP server (STDIO) works, with the same command and argument.
+
+Good to know
+The AI program reads only runs you saved.
+What it reads goes to the company behind the AI program.
+If you move the companion to another folder, do step 2 again.
+Close the AI program before you replace the companion with a new version.
+`
+
+func TestEnglishText(t *testing.T) {
+	got := Text(lang.English, `C:\Program Files\ACR\acr-setup-studio-companion.exe`)
+	if got != wantEnglish {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, wantEnglish)
+	}
+}
+
+func TestJSONBlockGivesBackThePath(t *testing.T) {
+	block := regexp.MustCompile(`(?s)\n(\{\n.*?\n\})\n`)
+	for _, exe := range []string{
+		`C:\Program Files\ACR\x.exe`,
+		`C:\Games & more\Ünï\x.exe`,
+		`C:\a "quoted" <dir>\x.exe`,
+	} {
+		for _, l := range lang.All() {
+			text := Text(l.Texts, exe)
+			m := block.FindStringSubmatch(text)
+			if m == nil {
+				t.Fatalf("%s: no JSON block in %q", l.Code, text)
+			}
+			var cfg struct {
+				McpServers map[string]struct {
+					Command string
+					Args    []string
+				}
+			}
+			if err := json.Unmarshal([]byte(m[1]), &cfg); err != nil {
+				t.Fatalf("%s %q: %v\n%s", l.Code, exe, err, m[1])
+			}
+			s := cfg.McpServers["acr-setup-studio"]
+			if s.Command != exe || len(s.Args) != 1 || s.Args[0] != "--mcp" {
+				t.Errorf("%s: got %+v for %q", l.Code, s, exe)
+			}
+			if strings.Contains(text, `\u00`) {
+				t.Errorf("%s: an escaped character in %q", l.Code, text)
+			}
+		}
+	}
+	if !strings.Contains(Text(lang.English, `C:\Games & more\Ünï\x.exe`), `"C:\\Games & more\\Ünï\\x.exe"`) {
+		t.Error("the path is not kept readable")
+	}
+}
+
+func TestEveryLanguageHasTheSameLines(t *testing.T) {
+	exe := `C:\X\y.exe`
+	count := strings.Count(Text(lang.English, exe), "\n")
+	for _, l := range lang.All() {
+		text := Text(l.Texts, exe)
+		if strings.Count(text, "\n") != count || strings.Contains(text, "%") {
+			t.Errorf("%s: %d lines or a %% left in it", l.Code, strings.Count(text, "\n"))
+		}
+		for _, keep := range []string{"acr-setup-studio", "--mcp", exe, "STDIO", l.Texts.EnableMCP} {
+			if !strings.Contains(text, keep) {
+				t.Errorf("%s: no %q", l.Code, keep)
+			}
+		}
+	}
+}
+
+func TestWriteBOMAndCRLFAndReplacesTheOldFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte("old text that is much longer than the new one, to prove it is replaced"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path, err := Write(dir, "a\nb\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != filepath.Join(dir, "How to connect the MCP.txt") {
+		t.Fatalf("path %q", path)
+	}
+	b, _ := os.ReadFile(path)
+	if string(b) != "\xef\xbb\xbfa\r\nb\r\n" {
+		t.Fatalf("file %q", b)
+	}
+	// Text that already has CRLF does not get a second CR.
+	if _, err := Write(dir, "a\r\nb\n"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "\xef\xbb\xbfa\r\nb\r\n" {
+		t.Fatalf("file %q", b)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("%d files in the folder", len(entries))
+	}
+}
+
+func TestWriteFailure(t *testing.T) {
+	if _, err := Write(filepath.Join(t.TempDir(), "missing"), "x"); err == nil {
+		t.Fatal("want an error when the folder is missing")
+	}
+}

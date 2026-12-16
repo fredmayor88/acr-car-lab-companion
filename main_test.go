@@ -255,6 +255,21 @@ func TestMCPSaveFailureText(t *testing.T) {
 	}
 }
 
+func TestHowToFailureText(t *testing.T) {
+	got := howToFailure(lang.English, fmt.Errorf("start: %w", errors.New("the disk is full.")))
+	if want := "Could not open the instructions: the disk is full."; got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestHowToLogLineHasNoPath(t *testing.T) {
+	link := &os.PathError{Op: "open", Path: `C:\Users\fred\How to connect the MCP.txt`, Err: windows.ERROR_ACCESS_DENIED}
+	got := howToLog(fmt.Errorf("write: %w", link))
+	if strings.Contains(got, "fred") || strings.Contains(got, `\`) || !strings.Contains(got, "instructions") {
+		t.Fatalf("log line %q", got)
+	}
+}
+
 func TestRunsSaveFailureText(t *testing.T) {
 	got := runsSaveFailure(lang.English, errors.New("the disk is full."))
 	want := "Could not save the setting: the disk is full. The program uses the new runs folder until it is closed."
@@ -297,6 +312,7 @@ func TestTextsWithValuesInEveryLanguage(t *testing.T) {
 			{saveFailure(x, reason, 40), []string{"the disk is full", "40"}},
 			{runsSaveFailure(x, reason), []string{"the disk is full"}},
 			{langSaveFailure(x, reason), []string{"the disk is full"}},
+			{howToFailure(x, reason), []string{"the disk is full"}},
 			{mcpSaveFailure(x, reason), []string{"the disk is full"}},
 			{startFailure(x, reason), []string{"the disk is full"}},
 			{pickFailure(x, reason), []string{"the disk is full"}},

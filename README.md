@@ -107,6 +107,7 @@ Click the icon to see:
 - **Driving kept: 25 minutes…**: opens a small window where you set how many minutes of driving the program keeps, from 15 to 60
 - **Start with Windows**: when checked, the program starts when you sign in to Windows. If you move the exe or replace it with a newer one under another name, check **Start with Windows** again. If you turn the program off in the Startup apps list of Windows, the line shows unchecked.
 - **Enable MCP (experimental)**: a checkbox, saved in the settings file (`mcp`); unchecked by default. Checking it only saves the setting for now.
+- **How to connect the MCP**: writes short instructions to `How to connect the MCP.txt` in the program's folder (next to the settings file) and opens it in your text editor, so you can copy the lines. It is rewritten each time, in the language of the menu.
 - **Language**: opens the list of languages (see "Languages" below)
 - **Open ACR Setup Studio**: opens the site in your browser
 - **Open the backups folder**: opens the folder above

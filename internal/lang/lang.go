@@ -66,6 +66,25 @@ type Texts struct {
 	StartNotChanged  string // the reason
 	PickerNotOpened  string // the reason
 	RunsNotOpened    string // the reason
+
+	// The instructions file (internal/howto): each sentence is one text.
+	HowToLine              string // the tray line
+	HowToNotOpened         string // the reason
+	HowToTitle             string
+	HowToTurnOn            string // the checkbox's name (EnableMCP)
+	HowToAdd               string
+	HowToRestart           string
+	HowToChatGPT           string
+	HowToClaudeDesktop     string
+	HowToClaudeDesktopNote string
+	HowToClaudeCode        string
+	HowToOther             string
+	HowToOtherText         string
+	HowToGood              string
+	HowToGood1             string
+	HowToGood2             string
+	HowToGood3             string
+	HowToGood4             string
 }
 
 // All are the languages, English first, in the order of the menu.

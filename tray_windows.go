@@ -19,6 +19,7 @@ import (
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/autostart"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/bridge"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/game"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/howto"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/keepwindow"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/lang"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/runs"
@@ -171,6 +172,17 @@ func mcpClick(shown, next bool, err error) mcpOutcome {
 	return mcpOutcome{mark: false, saved: true, log: "MCP: off"}
 }
 
+// howToFailure is the text shown when the instructions cannot be written or opened.
+func howToFailure(t lang.Texts, err error) string {
+	return fmt.Sprintf(t.HowToNotOpened, failureReason(err))
+}
+
+// howToLog is the log line for that failure: the cause only, never a path (the exe's, or the
+// user folder in the file's).
+func howToLog(err error) string {
+	return "instructions: could not open them: " + failureReason(err)
+}
+
 // startFailure is the text shown when the start with Windows setting cannot be changed or read.
 func startFailure(t lang.Texts, err error) string {
 	return fmt.Sprintf(t.StartNotChanged, failureReason(err))
@@ -250,6 +262,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 		}
 		startLine := systray.AddMenuItemCheckbox(texts().StartWithWin, "", startOn)
 		mcpLine := systray.AddMenuItemCheckbox(texts().EnableMCP, "", keep.set.MCP)
+		howLine := systray.AddMenuItem(texts().HowToLine, "")
 		langs := addLanguages(ctx, keep.set.Language)
 		site := systray.AddMenuItem(texts().OpenSite, "")
 		backups := systray.AddMenuItem(texts().OpenBackups, "")
@@ -366,6 +379,20 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 					if o.box {
 						go showFailure(lg, func(t lang.Texts) string { return mcpSaveFailure(t, err) })
 					}
+				case <-howLine.ClickedCh:
+					err := exeErr
+					if err == nil {
+						var path string
+						if path, err = howto.Write(keep.dir, howto.Text(texts(), exe)); err == nil {
+							err = shellOpen(path, "")
+						}
+					}
+					if err != nil {
+						lg.Printf("%s", howToLog(err))
+						go showFailure(lg, func(t lang.Texts) string { return howToFailure(t, err) })
+						break
+					}
+					lg.Printf("instructions: opened")
 				case code := <-langs.clicked:
 					if code == keep.set.Language {
 						break
@@ -378,6 +405,7 @@ func runTray(ctx context.Context, backupDir string, lg *applog.Log, keep keeper,
 					keepLine.SetTitle(keepLineText(t, minutes))
 					startLine.SetTitle(t.StartWithWin)
 					mcpLine.SetTitle(t.EnableMCP)
+					howLine.SetTitle(t.HowToLine)
 					langs.show(t, code)
 					site.SetTitle(t.OpenSite)
 					backups.SetTitle(t.OpenBackups)
