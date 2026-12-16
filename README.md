@@ -143,7 +143,7 @@ The app is in English, Spanish, Japanese, French, German, Italian and Simplified
 
 The app keeps a log in `%LOCALAPPDATA%\ACR Setup Studio Companion\companion.log`. It records when the app started, each request from the page, how the app answered, and errors. It never records what is in your setups. It records the names of the run files you save and open. It never records the runs folder you chose. Paths inside your user folder are written as `%LOCALAPPDATA%`, `%USERPROFILE%` or `%DOCUMENTS%`, so the log does not carry your Windows user name. The settings (the minutes of driving kept, the runs folder, the language and whether MCP is enabled) are kept in `%LOCALAPPDATA%\ACR Setup Studio Companion\settings.json`.
 
-To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-setup-studio-companion/issues. To look at the file yourself, choose **Show the log file in Explorer** in the same menu.
+To report a problem: right-click the icon next to the clock, choose **Copy recent log lines**, and paste them into a new issue at https://github.com/fredmayor88/acr-setup-studio-companion/issues. To look at the file yourself, choose **Show the log file in Explorer** in the same menu. When an AI program starts the MCP server, the server writes its own log, `mcp.log`, in the same folder; **Copy recent log lines** copies only `companion.log`, so for a problem with an AI program, attach `mcp.log` to the issue.
 
 ## Build from source
 
