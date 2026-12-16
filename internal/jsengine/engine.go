@@ -59,10 +59,11 @@ type HostFunc func(args []json.RawMessage) (any, error)
 // loaded again and the host functions given again. The same happens after a call that met promise jobs that never end
 // (a stuck call). Whatever the modules kept in memory is gone after a cancelled or a stuck call.
 type Engine struct {
-	files fs.FS
-	reqs  chan *request
-	quit  chan struct{} // closed by Close
-	done  chan struct{} // closed when the owner goroutine has closed the VM
+	files       fs.FS
+	memoryLimit int64 // bytes the JavaScript of a VM may use; 0: no limit
+	reqs        chan *request
+	quit        chan struct{} // closed by Close
+	done        chan struct{} // closed when the owner goroutine has closed the VM
 
 	mu       sync.Mutex  // guards vm (written by the owner), current, closing and failure
 	vm       *quickjs.VM // used by the owner; Interrupt from others
@@ -99,8 +100,22 @@ type result struct {
 	err error
 }
 
+// Option sets up an engine in New.
+type Option func(*Engine)
+
+// MemoryLimit limits the memory the JavaScript of each of the engine's VMs may use, in bytes (QuickJS's own count,
+// without the Go side's). JavaScript that needs more gets an InternalError "out of memory" (IsOutOfMemory); a VM that
+// still holds the memory then refuses even small calls, so the caller should close the engine.
+func MemoryLimit(bytes int64) Option { return func(e *Engine) { e.memoryLimit = bytes } }
+
+// IsOutOfMemory tells whether err is JavaScript's "out of memory", as QuickJS throws it when the limit is reached.
+func IsOutOfMemory(err error) bool {
+	var je *Error
+	return errors.As(err, &je) && je.Name == "InternalError" && je.Message == "out of memory"
+}
+
 // New starts an engine whose modules come from files (names as "js/setups/runfile.js").
-func New(files fs.FS) (*Engine, error) {
+func New(files fs.FS, opts ...Option) (*Engine, error) {
 	e := &Engine{
 		files: files,
 		reqs:  make(chan *request),
@@ -108,6 +123,9 @@ func New(files fs.FS) (*Engine, error) {
 		done:  make(chan struct{}),
 		hosts: map[string]HostFunc{},
 		slots: map[int]slot{},
+	}
+	for _, o := range opts {
+		o(e)
 	}
 	vm, err := e.newVM()
 	if err != nil {
@@ -157,6 +175,9 @@ func (e *Engine) newVM() (vm *quickjs.VM, err error) {
 			vm = nil
 		}
 	}()
+	if e.memoryLimit > 0 {
+		vm.SetMemoryLimit(uintptr(e.memoryLimit))
+	}
 	vm.SetModuleLoader(e.loadModule, normalize)
 	for name, f := range map[string]quickjs.HostFunc{
 		"__jsengine_slot":  e.slotHead,
