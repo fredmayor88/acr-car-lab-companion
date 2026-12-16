@@ -1,6 +1,6 @@
 # The setup values
 
-`setup` gives a setup's values with their range and default, and what the model calculates from them: ride height, rake, wheel rate, ride frequency, camber, toe, free travel to each stop, axle weight at rest, gearing, roll centre, front and rear roll stiffness and damping ratio, and how these change along the travel. It takes the run's setup, a default setup, or one of the player's own from the game's save file, optionally with some values changed, or against a second setup. It gives the model's values at rest, not a new run: how the car would behave on the road with other values is not known to the tools.
+`setup` gives a setup's values and what the model works out from them at rest, as the site's Setups page shows it, with the gearing and the tyres' data. With `alongTravel` it adds the spring's rate at the wheel and the motion ratio every 10 mm of travel where no stop touches, up to the free travel to each stop given at rest. The roll centre, the front and rear roll stiffness, the damping ratio, and camber and toe along the travel are not known: the answer gives the reasons. A value outside what the car's data takes (outside its range, or between two steps) is marked `legal: false` and worked out all the same; `changes` takes such a value as it is. How the car would behave on the road with other values is not known to the tools.
 
 A setting's id is `Section.Axle.Name`, such as `Suspensions.Front.SpringStiffness`; Axle is Front, Rear, Centre for a centre differential, or BrakesMain and GearboxMain for a setting of the whole car. Not every car has every setting. A surface can narrow a setting's range: Spring Stiffness on gravel on six cars.
 
@@ -27,7 +27,8 @@ A setting's id is `Section.Axle.Name`, such as `Suspensions.Front.SpringStiffnes
 ## Brakes
 
 - Front Bias (`Brakes.BrakesMain.FrontBias`): the front brake bias, in steps of 0.005 from 0.25 to 0.75. The run records it as `brakes.bias` in percent (0.53 is 53), the same through the run; on a car without the setting it is 50.
-- `brakes.frontShare` is the front tyres' share of the braking force in the run. It is not the bias: engine braking and locked wheels are in it, and braking hard with no wheel locked it differs from the bias on the recorded runs.
+- `brakes.setupBias` is the Front Bias of the setup the run is worked out with, in percent, the same in every record.
+- `brakes.frontShare` is the front tyres' share of the braking force in the run. It is not the bias: engine braking and locked wheels are in it, and braking hard with no wheel locked, it differs from the bias on the recorded runs.
 - Discs, calipers, pads, master cylinders, the proportioning valve and the Handbrake Force have no part in the model's forces. The handbrake is not in the data.
 
 ## Drivetrain

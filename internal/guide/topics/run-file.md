@@ -17,14 +17,14 @@
 ## The setup check
 
 - At the settled end of a standstill, the check compares the springs, the adjuster rings and the anti-roll bars of the setup with the spring compression the run recorded. It cannot see the dampers, camber or toe.
-- It also compares the recorded brake bias with the setup's Front Bias. A difference of more than half a step means another setup was driven, but the springs, rings and bars still fit, so the model values are still given.
+- It also compares the recorded brake bias with the setup's Front Bias. A difference of more than half a step means another setup was driven. When only the bias differs, the springs, rings and bars fit, and the model values are still given.
 - The check also refuses a setup when, with it, a wheel would be past the travel the setup allows in too many records.
 - Without a long enough standstill the check gives no verdict.
 - When the check refuses the setup saved with the run, there are no model values; the answer says why. A setup named with the `setup` argument is always used, and the check's result for it is in the answer.
 
 ## Calculated values
 
-- Values marked "model" in what they need come from the car's data and the setup: the wheel travel, room to each stop, stop contact, spring force, damper speed. The wheel travel is worked out from the recorded spring compression through the car's suspension geometry; with the setup that was driven it is exact to 0.1 mm.
+- Values marked "model" in what they need come from the car's data and the setup: the wheel travel, room to each stop, stop contact, spring force, wheel rate, the damper's fast range, the floor's height over the ground. The wheel travel is worked out from the recorded spring compression through the car's suspension geometry; with the setup that was driven it is exact to 0.1 mm.
 - A wrong setup moves every model value. A run with a car the app does not know still opens: the recorded values work, and the values that need car data say why they are missing.
 
 ## The stage

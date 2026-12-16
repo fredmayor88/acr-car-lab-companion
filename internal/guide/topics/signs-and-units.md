@@ -8,11 +8,10 @@
 
 ## How answers are written
 
-- An answer's key is the id and its unit: `motion.speed` in km/h is `motion.speed_kmh`. Unit words in keys: pct (%), kmh, g, degps (°/s), deg (°), N, Nm, psi, C (°C), rpm, m, s, mm, mps (m/s), pctps (%/s). A value without a unit has the id alone.
+- An answer's key is the id and its unit: `motion.speed` in km/h is `motion.speed_kmh`. Unit words in keys: pct (%), kmh, g, degps (°/s), deg (°), N, Nm, psi, C (°C), rpm, m, s, mm, mps (m/s), mmps (mm/s), kNpm (kN/m), pctps (%/s). A value without a unit has the id alone.
 - Numbers keep at most 4 significant digits. Times and distances of a range are to 1 ms and 0.1 m.
 - Time and distance count from the stage's start, negative before it. A run without the game's stage clock counts from its first record, and the answer says so.
 - The game sends a record every 3 ms, about 333 a second.
-- Every statistic but min and max weighs each record by its time.
 - A value that is 100 or 0 (such as `tyre.inAir`, `suspension.onBumpStop`, `driver.pedalOverlap`) has as its mean the share of the time in percent.
 - `share` gives the time in percent of the range, and with a grouping also in percent of the group.
 - `motion.slideAngle` goes round (a car moving backwards is at 180°): its statistics are taken by direction.
@@ -38,8 +37,11 @@ Left and right do not share one sign rule. Read the sign of each value in `list_
 | `tyre.slipRatio` | wheelspin; negative is locking, -100 is locked |
 | `balance.frontMinusRearSlipAngle` | the front axle slips at the larger angle |
 | `weight.leftMinusRight` | more load on the left tyre |
+| `drivetrain.wheelSpeedDifference` | the left wheel turns faster |
+| `drivetrain.axleSpeedDifference` | the front wheels turn faster |
 | `suspension.wheelTravel` | the wheel up against the body (compressing) |
-| `suspension.damperSpeed` | compressing |
+| `suspension.compressionSpeed` | compressing |
+| `suspension.floorClearance` | the floor over the ground; negative is under it |
 | `suspension.toBumpStop` | room left; negative is pressed into the stop |
 | `road.slopeAlong` | uphill |
 | `road.slopeAcross` | the road falls to the car's left |

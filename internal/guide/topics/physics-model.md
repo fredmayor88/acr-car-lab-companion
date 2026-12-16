@@ -28,7 +28,9 @@ The model is the site's model of the game's suspension and tyres, read from the 
 ## Dampers
 
 - Each damper has a slow rate below its knee speed and a fast rate above it, for bump (compressing) and for rebound (extending). The knee speeds are the car's own: 0.2 m/s where the data has none.
-- Up to the knee speed the force is the slow rate × the damper's speed; past it, the slow rate × the knee speed + the fast rate × the speed beyond the knee. `suspension.damperSpeed` is the wheel travel's change over 0.012 s times the motion ratio. `suspension.fastDamping` is 100 at or past the knee speed.
+- Up to the knee speed the force is the slow rate × the damper's speed; past it, the slow rate × the knee speed + the fast rate × the speed beyond the knee.
+- On the Fiat 131 Abarth, the Lancia Delta Integrale and the Subaru Impreza the knee speeds are a setting (Bump Transition, Rebound Transition). The model does not use that setting: it uses the knee speeds in the car's data, and so does `suspension.fastDamping`.
+- `suspension.compressionSpeed` is the recorded spring compression's change over 0.012 s. `suspension.fastDamping` is 100 while it is at or past the knee speed, only on an axle whose damper moves with its spring in the model. The damper's own speed is not given (topic `not-known`).
 - Read from the program; never checked in the running game.
 
 ## Anti-roll bars
@@ -50,7 +52,7 @@ The model is the site's model of the game's suspension and tyres, read from the 
 ## Tyre forces and grip
 
 - The game sends each tyre's force along and across the wheel, its slip ratio, slip angle and aligning torque. These are recorded values, not the model's.
-- The car's data holds each tyre's grip data from the game's files: grip at zero load along and across, how grip falls with load, a limit slip angle and a limit slip ratio, the curve's exponents, and an efficiency per surface entry.
+- The car's data holds each tyre's grip data from the game's files: grip at zero load along and across, how grip falls with load, a limit slip angle and a limit slip ratio, the curve's exponents, and an efficiency per surface entry (left out of `setup`: which surface each entry stands for is not known).
 - These are the game's names and numbers, not its formula. How the game combines them into a force is not known. The limit slip angle moves within a range by a rule that is not known. See topic `grip`.
 
 ## Weight and load

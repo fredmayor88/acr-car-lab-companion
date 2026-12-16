@@ -2,10 +2,17 @@
 
 ## Ask first
 
-- `unused_grip`, and every grip value, takes two required arguments: `road` (dry, wet, snow or unknown; dry tarmac and dry gravel are both `dry`) and `tyre` (one of the car's tyre ids, or unknown). Ask the player for both. Never guess them: the game records neither the road's surface nor the tyres.
+- `unused_grip` and the grip values (`tyre.slideShare`, `axle.slideShare`, `axle.gripUsed`) need `road` and `tyre`. Ask the player for both: the game records neither the road's surface nor the tyres. Dry tarmac and dry gravel are both `dry`.
+- Only `dry` is known so far: on a wet or snowy road the game moves the tyres' limit slip angle by a rule that is not known. `unknown` tyres give "not known".
 - The limit slip angle is about 10 degrees for tarmac tyres, 12.5 for wet tyres and 31 for gravel tyres, so a wrong tyre gives a wrong answer.
-- Anything but `dry` answers "not known for this road yet". `unknown` tyres answer "not known".
-- Where the wheels' size in the run does not fit the named tyre, the answer says so and gives nothing. Tyres of the same size cannot be told apart this way.
+
+## The tyres check
+
+- Where the wheels' size in the run does not fit the named tyres, the answer says so and gives nothing. Tyres of the same size cannot be told apart this way.
+- The run's forces are checked against the named tyres: at the places, both axles' force over their load must stay under 70 % of the run's own highest for 95 % of the time or more (`forcesUnderPct`). With under 2 s of places the check is not made, and the note says so.
+- It does not notice a tarmac tyre named for a gravel run, another tarmac tyre for a tarmac run, or (on 1 of 7 tarmac runs tested) a gravel tyre of the same size.
+- When the forces do not fit, the answer is "not known" and the refusal names a value, such as "GravelSoft 78 %" (also in `tyreConfirmedValue`). Ask the player again which tyres were fitted. Only when the player is sure, ask again with that value as `tyreConfirmed`. The answer then rests only on the player's word, and its note says so.
+- When an axle reached the named tyres' limit for 2 s or more and the forces still do not fit, the run contradicts itself with these tyres: other tyres were most likely fitted. No value answers this refusal: ask the player which tyres were fitted.
 
 ## The slide share
 
@@ -16,18 +23,21 @@
 
 ## Unused grip
 
-- A place with unused grip: at least 0.5 s above 30 km/h, the throttle under 95 %, and both axles' slide share under 0.30, up to the stage's finish. Places are ordered by (1 - the larger slide share) × time.
-- Tested on four runs on tarmac and gravel. On those runs nearly all the time it marked was really under 70 % of the grip, and it missed some.
+- A place: 0.5 s or more above 30 km/h, the throttle under 95 %, both axles' slide share under 0.30 and each axle on the road, up to the stage's finish. Each list puts first the places with the most (1 - the larger slide share) × time.
+- A place outside every corner where the path is straight all through it (a radius over 1000 m) is in `onStraights`; every other place is in `inCorners`. One there with `corner` null lies in no listed corner: a gentle bend, or a straight with a slight curve or a corner's edge in it.
+- On a straight with the brake off, the tyres stay far from their limit even at full throttle, so what is left there is throttle, not grip. `sidewaysG` is the place's median sideways acceleration: where it is small, the tyres do little sideways work, and what is left is mostly throttle, as on a straight.
+- With `pedals` "brake", the grip left is unused braking grip.
+- A crest, a jump or rough ground, a narrow road, the next corner or waiting for the car to turn are also reasons for unused grip. Look at the pedals, the steering, the road (`road.crest`) and the corner at each place before you name a cause.
+- The rule was tested on 19 dry tarmac and 2 gravel recordings, whose tyres were assumed, not recorded. On four runs on tarmac and gravel nearly all the time it marked was really under 70 % of the grip, and it missed some.
 - One rule for every car; it was not tested car by car.
 - Call it "unused grip". It is not lost time.
-- A crest, a narrow road, the next corner or waiting for the car to turn are also reasons for unused grip. Look at the pedals, the steering, the road (`road.crest`) and the corner at each place before you name a cause.
 
 ## Grip used in percent
 
-- Given only where the run shows an axle's maximum. An axle reached its limit when its tyres spent at least 2 s (both tyres' time added, halved) at a slide share of 0.8 to 1.5, each with over 1200 N on it, above 30 km/h.
-- The maximum is a straight line of force over load against load, fitted through those moments: one line per axle, braking and cornering together. Grip used is the axle's tyre forces over (that line × load), both over 0.1 s.
-- Where the run never reached an axle's limit, there is no percentage: the answer says so and gives the slide share and the force over load.
-- Each answer says how much the maximum varied in the run. On tarmac a grip curve from a run's first half explained 91 to 96 % of its second half; on gravel 46 to 81 %, because the surface changes.
+- Given per axle only where the run shows that axle's most: its tyres spent at least 2 s (both tyres' time added and halved) at a slide share of 0.8 to 1.5, each with over 1200 N on it, above 30 km/h (`limit`).
+- The most is a least-squares line of force over load through those moments: one line per axle, braking and cornering together. Grip used is the axle's tyre forces in percent of that line at the load, both over 0.1 s, in steps of 5 and at most 100; in `unused_grip` over 100 reads "at the limit".
+- The answer says how much that line varied in the run. `halvesApartPct` is how far apart the most was in the stage's first and second half, at the middle load at the limit. `spreadPct` is the width of force over load around the line, over the middle 80 % of the moments at the limit.
+- No grip used for an axle whose halves are over 10 % apart, that has a half with under 0.5 s at the limit, or whose spread is 30 % or more. `noGripUsed` says why, and its places give `forceOverLoad` instead.
 - The tools do not predict the maximum grip from gentle driving: tested, that came out up to 35 % too high on gravel.
 
 ## Force over load

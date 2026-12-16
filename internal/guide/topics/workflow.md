@@ -2,37 +2,33 @@
 
 ## Find the run
 
-- `list_runs` gives the saved runs: file name, car, stage, date, stage time, setup name. Use the file name as it is.
-- `run_overview` gives the stage, time, distance, car, tyres, setup name, the setup check, the corners, the counts of events, and which measurements this run lacks and why.
-- The first question about a run prepares it: about 15 s for a stage of about 3.5 minutes. The last two runs are kept. An answer "Still calculating" asks for the same call again with the same arguments.
+- `list_runs`, then `run_overview` of the run the player means. Use the file name exactly as `list_runs` gives it.
+- The first question about a run reads and prepares it, and the first question that needs the model or a second run takes longer again: each can take 10 to 20 seconds. Later questions on the same run are quick. The last two runs are kept.
+- An answer "Still calculating" asks for the same call again with the same arguments.
 
 ## The car and the setup
 
-- Values from the model need the car and the setup that was driven. The game records neither the tyres nor which setup was on the car. The run file holds the setup that was selected on the page when the run was saved, and the setup check compares it with the run.
-- When the setup saved with the run does not fit the recording, the model values are not known. Ask the player which setup was driven, and name it with the `setup` argument: a default setup, or one of the player's own from the game's save file.
-- Both Delta S4s send the same car name. When a name fits more than one car and nothing in the run decides it, the tools ask for the `car` argument.
-
-## Find the places
-
-- `corners` lists the corners: entry, lowest and exit speed, radius, length, place, and with one corner its phases: braking, entry, middle, exit.
-- `events` lists jumps, landings, stop contact, bottoming out, hits, slides, lock-ups, wheelspin, spins, stalls, steering reversals and gear changes, each with its time, distance and place.
-- `unused_grip` lists the places where both axles stayed far from their limit slip (topic `grip`).
-- Every place has x and y in metres seen from above, its distance and its time. `series` with `motion.positionX` and `motion.positionY` gives the path, if a map is wanted.
+- Values from the model need the car and the setup that was driven. The game records neither the tyres nor which setup was on the car. The run file holds the setup that was selected on the page when the run was saved, and the setup check compares it with the run (topic `run-file`).
+- Values from the model use the setup in `run_overview`. A setup named with the `setup` argument is used even when the check says it does not fit, and a setup the check could not judge is used too.
+- An answer whose numbers come from the model names its setup in a field `setup` (name, source, check, brake bias) when the setup was named, when its check is not "fits", or when its brake bias does not fit. Pass that on with the values.
+- A default setup and one of the player's own can have the same name. The answer then says which one was taken; `own` set to true takes the player's.
 
 ## Measure
 
-- `list_measurements` gives each value's id, unit, sign, meaning, and what it needs. Search it by group or by a word.
-- `measure` takes `values` (up to 10 ids), `where` (conditions joined with "and"), `groupBy` (a value in steps, or gear, corner or phase), `range` (time, distance, or a corner and phase) and `stats` (mean, median, spread, min, max, p10, p90, share, link).
+- `list_measurements` without arguments gives only the ids, by group. With `group` or `search` it gives each value's unit, sign, meaning and what it needs. Read a value's meaning before you use it.
 - A link is the correlation of two values, from -1 to 1. Two values can move together without one causing the other.
-- `series` gives values over time or distance, at most 500 points, with each step's lowest and highest.
-- `compare_runs` gives two runs of the same stage side by side: time gained or lost at each point, and any measurement.
+
+## Two runs
+
+- In the rows of `compare_runs`, `s` and `other_s` are each run's time from its own stage start, as `corners`, `events` and `series` give it. `otherBehind_s` and each corner's `otherLost_s` are on the game's stage clock. The two can differ by about 0.1 s over a stage, and by more for a run without the stage's start.
+- `atStart` holds any time either car stood at the start with the stage clock running.
+- The answer says the cars differ only when that is known.
 
 ## Before naming a cause
 
 - Look at several measurements in the same place before you name a cause. One number alone is a description, not a cause.
 - Look at what the driver did there too: `driver.throttle`, `driver.brake`, `driver.steering`, `driver.gear`.
 - A corner with a hit or a landing in it was not driven cleanly: its speeds are not those of a clean corner.
-- Values from the model use the setup in `run_overview`. A setup named with the `setup` argument is used even when the check says it does not fit, and a setup the check could not judge is used too: pass the check's result on with the values.
 
 ## Writing the answer
 

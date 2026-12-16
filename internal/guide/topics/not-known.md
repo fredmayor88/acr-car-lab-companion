@@ -10,14 +10,15 @@
 
 ## Calculated, but not given
 
-These are not given: their check failed, or they could not be checked. The tools answer "not known" with the reason, and `list_measurements` gives each one's reason.
+These are not given: they could not be checked, or they are not worked out. The tools answer "not known" with the reason, and `list_measurements` gives each one's reason.
 
 - `road.roughness`, `road.bumps`: the road under the wheels.
 - `motion.cornerRadius`: the radius at each moment. `corners` gives each corner's radius.
 - `tyre.squash`, `tyre.slipAngleFromMovement`.
 - `balance.steeringExcess`, `balance.steeringDelay`: steering against what the turn needs, and the delay from steering to turning.
 - `weight.loadTransfer`: the load moved across each axle and its split into springs, anti-roll bars, stops, dampers and links.
-- `suspension.damperForce`, `suspension.bumpStopForce`, `suspension.antiRollBarForce`, `suspension.floorClearance`.
+- `suspension.damperSpeed`, `suspension.damperForce`, `suspension.bumpStopForce`, `suspension.antiRollBarForce`. `suspension.compressionSpeed` gives the spring's speed.
+- `suspension.camberToRoad`, `suspension.toeWhileDriving`, `suspension.settlingTime`: not worked out. `suspension.wheelRateAtRest` belongs to the setup: `setup` gives it.
 - `drivetrain.gearRatio`, `drivetrain.powerToRoad`, `drivetrain.loss`.
 - The limiter: the car data's red line is not where the revs stop, so limiter hits are not known.
 

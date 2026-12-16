@@ -17,11 +17,6 @@ import (
 var designTools = []string{"guide", "list_runs", "run_overview", "list_measurements", "measure", "series", "corners", "events",
 	"unused_grip", "compare_runs", "setup"}
 
-// arguments are the other words the guide writes in backticks: the tools' arguments (the design's `road`, `tyre`, `car`,
-// `setup`; query.js's measure and series requests and its statistic share; the guide's own `topic`) and the values of
-// `road`.
-var arguments = []string{"road", "tyre", "car", "topic", "values", "where", "groupBy", "range", "stats", "share", "dry", "unknown"}
-
 // forbidden are words the guide never uses: advice ("should", "soften", ...), "drive" for a run, "time lost", a path,
 // personal information, other products.
 var forbidden = regexp.MustCompile(`(?i)\b(should|soften\w*|stiffen\w*|raise[sd]?|lower(s|ed)?|recommend\w*|try|tries|improve\w*|` +
@@ -98,18 +93,13 @@ func sorted(s []string) []string {
 	return s
 }
 
-// TestEveryToolNameIsADesignTool: every word in backticks that could be a tool's name is one of the design's tools, a
-// topic, or an argument.
-func TestEveryToolNameIsADesignTool(t *testing.T) {
-	word := regexp.MustCompile("`([a-zA-Z_]+)`")
-	known := slices.Concat(designTools, Topics(), arguments)
+// TestTheGuideNamesEveryDesignTool: every tool of the design is named in backticks. That every word in backticks is a
+// tool or an argument of the site's TOOLS is checked in the main package's guide_test.go, which has the embedded site.
+func TestTheGuideNamesEveryDesignTool(t *testing.T) {
 	seen := map[string]bool{}
-	for name, text := range texts(t) {
-		for _, m := range word.FindAllStringSubmatch(text, -1) {
+	for _, text := range texts(t) {
+		for _, m := range regexp.MustCompile("`([a-zA-Z_]+)`").FindAllStringSubmatch(text, -1) {
 			seen[m[1]] = true
-			if !slices.Contains(known, m[1]) {
-				t.Errorf("%s: `%s` is no tool of the design, no topic and no argument", name, m[1])
-			}
 		}
 	}
 	for _, tool := range designTools {
