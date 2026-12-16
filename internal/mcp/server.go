@@ -25,8 +25,8 @@ import (
 // Analysis answers the tools' calls.
 type Analysis interface {
 	Tools() ([]Tool, error)
-	// Answer gives the tool's answer as JSON. An answer {"error": ..., "message": ...} is passed on as an error. ctx
-	// ends only when the server ends.
+	// Answer gives the tool's answer as JSON, or as plain text for a tool that answers in text (the guide's Markdown).
+	// An answer {"error": ..., "message": ...} is passed on as an error. ctx ends only when the server ends.
 	Answer(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error)
 }
 
