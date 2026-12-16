@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"path"
 	"strings"
 
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/mcp"
@@ -142,27 +141,16 @@ func (w withGuide) Answer(ctx context.Context, tool string, args json.RawMessage
 	return w.Analysis.Answer(ctx, tool, args)
 }
 
+// skillEnd is the last sentence of SKILL.md: the topics are not files of the skill.
+const skillEnd = "The `guide` tool gives each topic: call it with the topic's name."
+
 // skillDescription is the skill's frontmatter description: plain text without a colon, so it is a plain YAML value.
 const skillDescription = "How to read the saved runs of the rally game Assetto Corsa Rally with the tools of this server. " +
 	"What the values mean, how the suspension and tyre model works, and what is not known."
 
-// Skill is the guide as a skill of the MCP skills extension: SKILL.md is the short version, and each topic is
-// references/<topic>.md.
+// Skill is the guide as a skill of the MCP skills extension: SKILL.md alone, the short version and then the
+// sentence that the guide tool gives each topic.
 func Skill() mcp.Skill {
-	var b strings.Builder
-	fmt.Fprintf(&b, "---\nname: %s\ndescription: %s\n---\n\n%s", skillName, skillDescription, Short())
-	b.WriteString("\nEach topic is also a file of this skill: ")
-	for i, t := range topics {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		b.WriteString(path.Join("references", t+".md"))
-	}
-	b.WriteString(".\n")
-	s := mcp.Skill{Name: skillName, Description: skillDescription, Files: []mcp.SkillFile{{Path: "SKILL.md", Text: []byte(b.String())}}}
-	for _, t := range topics {
-		text, _ := Text(t)
-		s.Files = append(s.Files, mcp.SkillFile{Path: "references/" + t + ".md", Text: []byte(text)})
-	}
-	return s
+	text := fmt.Sprintf("---\nname: %s\ndescription: %s\n---\n\n%s\n%s\n", skillName, skillDescription, Short(), skillEnd)
+	return mcp.Skill{Name: skillName, Description: skillDescription, Text: []byte(text)}
 }

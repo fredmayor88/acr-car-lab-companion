@@ -15,10 +15,7 @@ import (
 var testSkill = Skill{
 	Name:        "run-help",
 	Description: "How to read the runs.",
-	Files: []SkillFile{
-		{Path: "SKILL.md", Text: []byte("---\nname: run-help\ndescription: How to read the runs.\n---\n\nRead references/a.md.\n")},
-		{Path: "references/a.md", Text: []byte("# A\n\nThe topic a.\n")},
-	},
+	Text:        []byte("---\nname: run-help\ndescription: How to read the runs.\n---\n\nThe tool guide gives each topic.\n"),
 }
 
 // the skills extension's messages, as a client reads them
@@ -78,8 +75,16 @@ func startWithSkills(t *testing.T, version string, enabled func() bool, skills [
 
 func TestSkills(t *testing.T) {
 	for _, version := range []string{"", versionLegacy} {
-		for _, enabled := range []func() bool{on, off} { // the guide holds no run data: served also when off
-			t.Run("protocol "+version, func(t *testing.T) {
+		for _, checkbox := range []string{"on", "off"} { // the guide holds no run data: served also when off
+			enabled := on
+			if checkbox == "off" {
+				enabled = off
+			}
+			name := "protocol " + version
+			if version == "" {
+				name = "newest protocol"
+			}
+			t.Run(name+", checkbox "+checkbox, func(t *testing.T) {
 				s := startWithSkills(t, version, enabled, []Skill{testSkill})
 				ctx := context.Background()
 				caps := s.cs.InitializeResult().Capabilities
@@ -102,24 +107,23 @@ func TestSkills(t *testing.T) {
 					entry.Frontmatter["description"] != "How to read the runs." || len(entry.Frontmatter) != 2 {
 					t.Fatalf("entry %+v", entry)
 				}
-				if len(entry.Resources) != 2 {
+				sum := sha256.Sum256(testSkill.Text)
+				if len(entry.Resources) != 1 || entry.Resources[0].URI != entry.URI ||
+					entry.Resources[0].Digest != "sha256:"+hex.EncodeToString(sum[:]) || entry.Resources[0].Size != len(testSkill.Text) {
 					t.Fatalf("manifest %+v", entry.Resources)
 				}
-				for i, f := range testSkill.Files {
-					m := entry.Resources[i]
-					sum := sha256.Sum256(f.Text)
-					if m.URI != "skill://run-help/"+f.Path || m.Digest != "sha256:"+hex.EncodeToString(sum[:]) || m.Size != len(f.Text) {
-						t.Fatalf("manifest %d: %+v", i, m)
-					}
-					// the file as served has that digest and size
-					res, err := s.cs.ReadResource(ctx, &sdk.ReadResourceParams{URI: m.URI})
-					if err != nil {
-						t.Fatal(err)
-					}
-					if len(res.Contents) != 1 || res.Contents[0].Text != string(f.Text) || res.Contents[0].MIMEType != "text/markdown" ||
-						res.Contents[0].URI != m.URI {
-						t.Fatalf("resources/read %s: %+v", m.URI, res.Contents)
-					}
+				// the file as served has that digest and size
+				res, err := s.cs.ReadResource(ctx, &sdk.ReadResourceParams{URI: entry.URI})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(res.Contents) != 1 || res.Contents[0].Text != string(testSkill.Text) || res.Contents[0].MIMEType != "text/markdown" ||
+					res.Contents[0].URI != entry.URI {
+					t.Fatalf("resources/read: %+v", res.Contents)
+				}
+				// SKILL.md is the one resource
+				if list, err := s.cs.ListResources(ctx, nil); err != nil || len(list.Resources) != 1 || list.Resources[0].URI != entry.URI {
+					t.Fatalf("resources/list: %v %+v", err, list)
 				}
 
 				got, err := sdk.CallCustomMethod[*getSkill, *getSkillOut](ctx, s.cs, "skills/get", &getSkill{URI: entry.URI})
@@ -127,18 +131,22 @@ func TestSkills(t *testing.T) {
 					t.Fatal(err)
 				}
 				if got.ResultType != "complete" || got.TTLMs == nil || got.CacheScope != "public" || got.Skill.URI != entry.URI ||
-					len(got.Skill.Resources) != 2 || got.Skill.Resources[1].Digest != entry.Resources[1].Digest {
+					len(got.Skill.Resources) != 1 || got.Skill.Resources[0].Digest != entry.Resources[0].Digest {
 					t.Fatalf("skills/get %+v", got)
 				}
 				for _, uri := range []string{"skill://other/SKILL.md", "skill://run-help/references/a.md", ""} {
+					// an unknown skill: -32602 (Invalid params), as the extension asks
 					_, err := sdk.CallCustomMethod[*getSkill, *getSkillOut](ctx, s.cs, "skills/get", &getSkill{URI: uri})
 					var je *jsonrpc.Error
 					if !errors.As(err, &je) || je.Code != jsonrpc.CodeInvalidParams {
 						t.Fatalf("skills/get %q: %v", uri, err)
 					}
 				}
-				if _, err := s.cs.ReadResource(ctx, &sdk.ReadResourceParams{URI: "skill://run-help/references/b.md"}); err == nil {
-					t.Fatal("an unknown file was read")
+				// an unknown file: -32602 too
+				_, err = s.cs.ReadResource(ctx, &sdk.ReadResourceParams{URI: "skill://run-help/references/b.md"})
+				var je *jsonrpc.Error
+				if !errors.As(err, &je) || je.Code != jsonrpc.CodeInvalidParams {
+					t.Fatalf("an unknown file: %v", err)
 				}
 				// the tools are still there
 				if tools, err := s.cs.ListTools(ctx, nil); err != nil || len(tools.Tools) != 2 {
@@ -159,13 +167,11 @@ func TestNoSkillsNoExtension(t *testing.T) {
 
 func TestABadSkillIsAnError(t *testing.T) {
 	for _, sk := range []Skill{
-		{Name: "", Description: "x", Files: testSkill.Files},
-		{Name: "Run Help", Description: "x", Files: testSkill.Files},
-		{Name: "run-help", Description: "", Files: testSkill.Files},
+		{Name: "", Description: "x", Text: testSkill.Text},
+		{Name: "Run Help", Description: "x", Text: testSkill.Text},
+		{Name: "../run-help", Description: "x", Text: testSkill.Text},
+		{Name: "run-help", Description: "", Text: testSkill.Text},
 		{Name: "run-help", Description: "x"},
-		{Name: "run-help", Description: "x", Files: testSkill.Files[1:]},
-		{Name: "run-help", Description: "x", Files: []SkillFile{testSkill.Files[0], {Path: "../a.md"}}},
-		{Name: "run-help", Description: "x", Files: []SkillFile{testSkill.Files[0], testSkill.Files[0]}},
 	} {
 		err := Serve(context.Background(), strings.NewReader(""), nopWriter{}, Options{Enabled: on, Analysis: &stand{tools: testTools}, Skills: []Skill{sk}})
 		if err == nil {

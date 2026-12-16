@@ -264,19 +264,12 @@ func TestSkill(t *testing.T) {
 	if s.Name != "acr-run-analysis" || s.Description == "" || len(s.Description) > 1024 || strings.ContainsAny(s.Description, ":\"'#\n") {
 		t.Fatalf("%q %q", s.Name, s.Description)
 	}
-	if len(s.Files) != 1+len(Topics()) || s.Files[0].Path != "SKILL.md" {
-		t.Fatalf("%d files, first %q", len(s.Files), s.Files[0].Path)
-	}
 	head := "---\nname: " + s.Name + "\ndescription: " + s.Description + "\n---\n\n"
-	body := string(s.Files[0].Text)
-	if !strings.HasPrefix(body, head) || !strings.Contains(body, Short()) || !strings.Contains(body, "references/grip.md") {
-		t.Fatalf("SKILL.md:\n%.400s", body)
+	body := string(s.Text)
+	if !strings.HasPrefix(body, head) || !strings.Contains(body, Short()) || !strings.HasSuffix(body, "\n"+skillEnd+"\n") {
+		t.Fatalf("SKILL.md:\n%s", body)
 	}
-	for i, name := range Topics() {
-		f := s.Files[i+1]
-		text, _ := Text(name)
-		if f.Path != "references/"+name+".md" || string(f.Text) != text {
-			t.Errorf("file %d: %s", i+1, f.Path)
-		}
+	if body != head+Short()+"\n"+skillEnd+"\n" { // only the short version and the last sentence
+		t.Fatalf("SKILL.md holds more:\n%s", body)
 	}
 }
