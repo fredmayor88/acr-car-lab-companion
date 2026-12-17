@@ -57,6 +57,8 @@ const questions = [
   { tool: 'corners', args: { run } },
   { tool: 'corners', args: { run, corner: 1 } },
   { tool: 'events', args: { run } },
+  { tool: 'shifts', args: { run, road: 'dry' } },
+  { tool: 'shifts', args: { run: other, most: 2 } },
   { tool: 'unused_grip', args: { run, road: 'dry', tyre: 'TarmacSoft' } },
   { tool: 'compare_runs', args: { run, other, values: ['suspension.wheelTravel'], points: 10 } },
   { tool: 'setup', args: { run } },

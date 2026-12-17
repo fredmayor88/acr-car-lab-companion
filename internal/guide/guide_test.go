@@ -13,9 +13,9 @@ import (
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/mcp"
 )
 
-// designTools are the tools the MCP server is to have: the guide and the ten of the site's analysis.
+// designTools are the tools the MCP server is to have: the guide and the eleven of the site's analysis.
 var designTools = []string{"guide", "list_runs", "run_overview", "list_measurements", "measure", "series", "corners", "events",
-	"unused_grip", "compare_runs", "setup"}
+	"shifts", "unused_grip", "compare_runs", "setup"}
 
 // forbidden are words the guide never uses: advice ("should", "soften", ...), "drive" for a run, "time lost", a path,
 // personal information, other products.
