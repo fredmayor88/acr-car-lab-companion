@@ -177,6 +177,36 @@ func TestTheEmbeddedModulesAreWhatToolsJSImports(t *testing.T) {
 	}
 }
 
+// Every WeakMap of the embedded modules is made on a top-level const line, so it lives as long as the engine. The
+// engine's WeakMap (internal/jsengine/polyfill.js) keeps a value on its key when the map itself is dropped: a map made
+// per call, on keys that outlive it, would hold its values until the keys go.
+func TestEveryWeakMapIsAModuleConstant(t *testing.T) {
+	newWeakMap := regexp.MustCompile(`\bnew\s+WeakMap\b`)
+	n := 0
+	fs.WalkDir(siteFiles(), "js", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		src, err := fs.ReadFile(siteFiles(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if !newWeakMap.MatchString(line) {
+				continue
+			}
+			n++
+			if !strings.HasPrefix(line, "const ") {
+				t.Errorf("%s:%d makes a WeakMap that is not a top-level const: %s", name, i+1, strings.TrimSpace(line))
+			}
+		}
+		return nil
+	})
+	if n == 0 {
+		t.Error("no WeakMap found: the search is broken")
+	}
+}
+
 // The site's own tools.js loads in QuickJS from the embedded files (with i18n.js's top-level await taking the English
 // path, as there is no document), and lists its tools. The first load is timed.
 func TestTheSiteToolsLoadInQuickJS(t *testing.T) {
@@ -202,5 +232,5 @@ func TestTheSiteToolsLoadInQuickJS(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Errorf("tools: %v", names)
 	}
-	t.Logf("the first load of tools.js and its 42 modules, with the tools' list: %s", took)
+	t.Logf("the first load of tools.js and its 43 modules, with the tools' list: %s", took)
 }
