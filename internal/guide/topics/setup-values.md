@@ -41,7 +41,7 @@ A setting's id is `Section.Axle.Name`, such as `Suspensions.Front.SpringStiffnes
 
 - `setup` with `against` (a setup's name) or `againstRun` (a second run of the same car) gives the values that differ, each with this setup's value and the other's, and the numbers at rest that differ. With `againstRun` the second setup is the one `run_overview` names for that run. Only setups of one car can be set against each other.
 - `same` says that no value differs.
-- On different tyres, `tyresNote` says that the numbers at rest that differ can come from the tyres as well as from the settings. The game does not record which tyres were fitted.
+- On different tyres, the `tyresNote` inside `against` says that the numbers at rest that differ can come from the tyres as well as from the settings. The `tyresNote` at the top of the answer is another note: the tyres are the ones the page picks for the setup's surface, as the game does not record which were fitted.
 - A note says when the check of either run says its setup is most likely not the one driven: then the answer may not compare the setups that were driven.
 - A note says when the brake bias was moved during the stage in either run: the value compared is the setup's own; `run_overview` of that run gives `brakeBiasInStage`.
 - A second run without a setup, or whose setup its check refused, gives "not known" with the reason. The `setup` argument is the first run's: to set a known setup against it, name it with `against`.

@@ -177,34 +177,79 @@ func TestTheEmbeddedModulesAreWhatToolsJSImports(t *testing.T) {
 	}
 }
 
-// Every WeakMap of the embedded modules is made on a top-level const line, so it lives as long as the engine. The
-// engine's WeakMap (internal/jsengine/polyfill.js) keeps a value on its key when the map itself is dropped: a map made
-// per call, on keys that outlive it, would hold its values until the keys go.
+// moduleWeakMaps is a top-level declaration of WeakMaps only, from the start of a line: "const A = new WeakMap();",
+// "export const A = new WeakMap(), B = new WeakMap();" (the second may stand on the next line).
+var moduleWeakMaps = regexp.MustCompile(`(?m)^(?:export )?const \w+ = new WeakMap\(\)(?:,\s*\w+ = new WeakMap\(\))*;`)
+
+// weakMaps gives how many WeakMaps src makes in moduleWeakMaps declarations, and the lines (from 1) where it names
+// WeakMap in any other way: a map made per call, inside a function, through globalThis or Reflect. Comments and the
+// texts of strings and templates are left out first (jsBare).
+func weakMaps(src string) (n int, others []int) {
+	code := jsBare(src)
+	for _, m := range moduleWeakMaps.FindAllString(code, -1) {
+		n += strings.Count(m, "WeakMap")
+	}
+	rest := moduleWeakMaps.ReplaceAllStringFunc(code, func(m string) string { return strings.Repeat("\n", strings.Count(m, "\n")) })
+	for _, at := range regexp.MustCompile(`\bWeakMap\b`).FindAllStringIndex(rest, -1) {
+		others = append(others, strings.Count(rest[:at[0]], "\n")+1)
+	}
+	return n, others
+}
+
+func TestWeakMaps(t *testing.T) {
+	for _, c := range []struct {
+		src    string
+		n      int
+		others []int
+	}{
+		{"const makeProbe = () => new WeakMap();", 0, []int{1}},
+		{"const probeB = () => new globalThis.WeakMap();", 0, []int{1}},
+		{"const probeC = Reflect.construct(WeakMap, []);", 0, []int{1}},
+		{"function f() {\n  const C = new WeakMap();\n}", 0, []int{2}},
+		{"const A = new WeakMap(); const f = () => new WeakMap();", 1, []int{1}},
+		{"let A = new WeakMap();", 0, []int{1}},
+		{"  // a new WeakMap here\nconst A = new WeakMap();", 1, nil},
+		{"/* new WeakMap()\n   twice */\nconst A = new WeakMap(); // cols -> x", 1, nil},
+		{"const s = 'new WeakMap() is a string here';", 0, nil},
+		{"const s = `new WeakMap() ${x}`;", 0, nil},
+		{"export const X = new WeakMap();", 1, nil},
+		{"const P1 = new WeakMap(),\n  P2 = new WeakMap();\nx.has(1);", 2, nil},
+		{"const ALONG = new WeakMap(), SLIP_RATIOS = new WeakMap();", 2, nil},
+	} {
+		n, others := weakMaps(c.src)
+		if n != c.n || !slices.Equal(others, c.others) {
+			t.Errorf("%q: %d maps, others at %v; want %d, %v", c.src, n, others, c.n, c.others)
+		}
+	}
+}
+
+// Every WeakMap of the embedded modules is made in a top-level const declaration of WeakMaps (moduleWeakMaps), so it
+// lives as long as the engine. The engine's WeakMap (internal/jsengine/polyfill.js) keeps a value on its key when the
+// map itself is dropped: a map made per call, on keys that outlive it, would hold its values until the keys go.
 func TestEveryWeakMapIsAModuleConstant(t *testing.T) {
-	newWeakMap := regexp.MustCompile(`\bnew\s+WeakMap\b`)
-	n := 0
-	fs.WalkDir(siteFiles(), "js", func(name string, d fs.DirEntry, err error) error {
+	total := 0
+	err := fs.WalkDir(siteFiles(), "js", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
 		src, err := fs.ReadFile(siteFiles(), name)
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
-		for i, line := range strings.Split(string(src), "\n") {
-			if !newWeakMap.MatchString(line) {
-				continue
-			}
-			n++
-			if !strings.HasPrefix(line, "const ") {
-				t.Errorf("%s:%d makes a WeakMap that is not a top-level const: %s", name, i+1, strings.TrimSpace(line))
-			}
+		n, others := weakMaps(string(src))
+		total += n
+		for _, line := range others {
+			t.Errorf("%s:%d names a WeakMap outside a top-level const declaration of WeakMaps", name, line)
 		}
 		return nil
 	})
-	if n == 0 {
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total == 0 {
 		t.Error("no WeakMap found: the search is broken")
 	}
+	t.Logf("%d WeakMaps, each a module's constant", total)
 }
 
 // The site's own tools.js loads in QuickJS from the embedded files (with i18n.js's top-level await taking the English

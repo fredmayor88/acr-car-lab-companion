@@ -172,8 +172,15 @@ func analysisCode(t *testing.T) string {
 
 // jsCode is JavaScript source without its comments (// to the end of the line, and /* ... */), outside strings,
 // template texts (with their ${...}) and regular expression literals. A slash starts a regular expression where an
-// operand is expected: at the start, or after one of ( , = : [ ! & | ? { } ; + - * % < > ~ ^ or a return.
-func jsCode(src string) string {
+// operand is expected: at the start, or after one of ( , = : [ ! & | ? { } ; + - * % < > ~ ^ or a return. The line
+// breaks of a comment are kept, so the lines stay where they were.
+func jsCode(src string) string { return jsStrip(src, true) }
+
+// jsBare is jsCode without the texts of strings and templates too: their quotes stay, and a template's ${...} and line
+// breaks.
+func jsBare(src string) string { return jsStrip(src, false) }
+
+func jsStrip(src string, keepTexts bool) string {
 	var b strings.Builder
 	// modes: the code's own (with the depth of its braces, for the end of a ${...}), or a template's text
 	type mode struct {
@@ -185,19 +192,26 @@ func jsCode(src string) string {
 	for i := 0; i < len(src); i++ {
 		c, top := src[i], &stack[len(stack)-1]
 		if top.template {
-			b.WriteByte(c)
 			switch {
 			case c == '\\' && i+1 < len(src):
 				i++
-				b.WriteByte(src[i])
+				if keepTexts {
+					b.WriteByte(c)
+					b.WriteByte(src[i])
+				} else if src[i] == '\n' {
+					b.WriteByte('\n')
+				}
 			case c == '`':
+				b.WriteByte(c)
 				stack = stack[:len(stack)-1]
 				last = '`'
 			case c == '$' && i+1 < len(src) && src[i+1] == '{':
 				i++
-				b.WriteByte('{')
+				b.WriteString("${")
 				stack = append(stack, mode{})
 				last = '{'
+			case keepTexts || c == '\n':
+				b.WriteByte(c)
 			}
 			continue
 		}
@@ -216,8 +230,9 @@ func jsCode(src string) string {
 			if end < 0 {
 				return b.String()
 			}
-			i += end + 3
 			b.WriteByte(' ')
+			b.WriteString(strings.Repeat("\n", strings.Count(src[i+2:i+2+end], "\n")))
+			i += end + 3
 		case c == '\'' || c == '"':
 			j := i + 1
 			for j < len(src) && src[j] != c {
@@ -226,7 +241,11 @@ func jsCode(src string) string {
 				}
 				j++
 			}
-			b.WriteString(src[i:min(j+1, len(src))])
+			text := src[i:min(j+1, len(src))]
+			if !keepTexts {
+				text = string(c) + strings.Repeat("\n", strings.Count(text, "\n")) + text[len(text)-1:]
+			}
+			b.WriteString(text)
 			i, last = j, c
 		case c == '`':
 			b.WriteByte(c)
@@ -277,6 +296,18 @@ func TestJSCode(t *testing.T) {
 	} {
 		if got := jsCode(src); got != want {
 			t.Errorf("%q: %q, want %q", src, got, want)
+		}
+	}
+	for src, want := range map[string]string{
+		"a /* x\ny */ b":                "a  \n b",
+		"s = 'a // b'; // c":            "s = ''; \n",
+		"s = \"x\\\"y\" + t":            "s = \"\" + t",
+		"s = `a ${f('b')} c\nd` // e":   "s = `${f('')}\n` \n",
+		"r = /['\"]\\/\\//g; s = 'x'":   "r = /['\"]\\/\\//g; s = ''",
+		"s = `x\\`y`; /* z */ t = 'q';": "s = ``;   t = '';",
+	} {
+		if got := jsBare(src); got != want {
+			t.Errorf("bare %q: %q, want %q", src, got, want)
 		}
 	}
 }
@@ -365,8 +396,12 @@ func TestTheGuidesNumbersAreTheSites(t *testing.T) {
 		{"grip", "under %v s at the limit", []any{g("HALF_LEAST_S")}},
 		{"grip", "spread is %v %% or more", []any{g("SPREAD_MOST_PCT")}},
 		{"grip", "Tested on %v dry tarmac and %v gravel recordings", []any{g("TESTED_TARMAC"), g("TESTED_GRAVEL")}},
+		// The sentence is a measured fact (in drive the revs stop 0.03 to 0.93 % over the limit, shifts.js's header);
+		// OVER_LIMIT is the downshift threshold chosen from it. If the site moves the threshold for another reason, change
+		// this pin, not the sentence.
 		{"not-known", "the recorded revs stop within %v %% over it", []any{over("OVER_LIMIT")}},
 		{"hits", "less than %v s after the end of the hit before", []any{ev("TOUCH_S")}},
+		{"hits", "whose starts are at most %v s apart count once", []any{ev("LANDING_S")}},
 	} {
 		phrase := fmt.Sprintf(p.format, p.values...)
 		if !strings.Contains(texts[p.topic], phrase) {

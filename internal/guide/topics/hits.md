@@ -5,7 +5,7 @@
 - `events` lists a hit where a push on the car does not come through the tyres. `kinds` ["hit"] gives the hits alone. What was hit is not known, nor where on the body.
 - A touch is a hit with the hits whose starts are less than 1 s after the end of the hit before: a car bouncing along a wall or a bank hits it several times in one touch. Count the touches, not the hits. `events` gives them as `touches`, `run_overview` as `hitTouches`.
 - A touch gives the speed change and the side of its hardest hit; speed changes are not added up, as they point different ways. `hardestAt` is the time of the hardest hit when it is not the first.
-- In `corners`, a corner's `hits` counts the touches and the landings in it, each touch once.
+- In `corners`, a corner's `hits` counts the touches and the landings in it. A touch and a landing whose starts are at most 0.3 s apart count once. A touch across the edge between two corners counts in both, so the corners' `hits` can add up to more than the run's touches.
 
 ## How hard
 
@@ -18,8 +18,8 @@
 - `pushedFrom` gives the side the push came from: `angle` in degrees seen from above (0 from the front, 90 from the left, 180 from the rear, -90 from the right), `up` how many degrees the push points up (negative: down), and `word`: front, left front, left, left rear, rear, right rear, right or right front, 45 degrees each.
 - `word` is "below" when the push points 45 degrees up or more, and "above" when it points 45 degrees down or more. "below" says where the push came from, not what was hit.
 - The push holds the friction too. So a wall straight at the car's left side reads as left front, and one at the right side as right front; a front corner at speed can read as front.
-- `severalPushes`: the push turned during the hit and came from more than one side, so no side is given. A touch whose hardest hit has `severalPushes` has no side; `events` lists each hit of the touch with its own.
+- `severalPushes`: the push turned during the hit and came from more than one side, so no side is given. Its `impulse` and speed change are the size of the sum of its pushes. A touch whose hardest hit has `severalPushes` has no side; `events` lists each hit of the touch with its own.
 
 ## Runs without the tyres' forces
 
-- Runs saved before 2026-12-16 do not hold the tyres' forces. There, and in a run recorded with its records too far apart, a hit is found from the push up on the car alone. Its strength is the largest push up on the body in N, and a touch gives `largestPushUp`. Its side, its speed change and its force are not known; the answer's note says why.
+- Older runs do not hold the tyres' forces: `run_overview` gives `forcesRecorded` false for them. In such a run, and in a run recorded with its records too far apart, a hit is found from the push up on the car alone. Its strength is the largest push up on the body in N, and a touch gives `largestPushUp`. Its side, its speed change and its force are not known; the answer's note says why.
