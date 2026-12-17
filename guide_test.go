@@ -94,7 +94,9 @@ var answerWords = []string{
 	"side", "slidePoints", // events' slides
 	"brakeEnd", "brakeRising", "slow", // shifts' downshifts
 	"brakeBiasInStage", "forcesRecorded", "namesInGame", "tyresForSurface", "modelUses", // run_overview
-	"radiusFromTyresFor", // setup
+	"radiusFromTyresFor", "same", "tyresNote", // setup
+	"touches", "hitTouches", "hardestAt", "hits", "speedChangeKmh", "speedBeforeKmh", "impulse", "meanForce", "duration", "peakForce",
+	"pushedFrom", "angle", "up", "word", "severalPushes", "largestPushUp", // hits
 }
 
 // TestEveryWordInBackticksIsTheSites: every word the guide writes in backticks is one of the embedded site's tools or
@@ -284,6 +286,7 @@ func TestJSCode(t *testing.T) {
 var answerValues = []string{
 	"fits", "not-checked", "slide-share", "share-of-highest-force", "at the limit", "brake", // unused_grip
 	"none", "held", "released", "unclear", // shifts
+	"below", "above", // events' hits
 }
 
 func TestTheGuidesValuesAreTheSites(t *testing.T) {
@@ -303,7 +306,8 @@ func TestTheGuidesValuesAreTheSites(t *testing.T) {
 const constantsJS = `
 import * as shifts from '../js/analysis/shifts.js';
 import * as grip from '../js/analysis/grip.js';
-export const constants = () => ({ shifts: { ...shifts }, grip: { ...grip } });
+import * as events from '../js/analysis/events.js';
+export const constants = () => ({ shifts: { ...shifts }, grip: { ...grip }, events: { ...events } });
 `
 
 // The numbers the guide names are the site's: each phrase is made from the site's exported constant.
@@ -320,7 +324,7 @@ func TestTheGuidesNumbersAreTheSites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var c struct{ Shifts, Grip map[string]json.RawMessage }
+	var c struct{ Shifts, Grip, Events map[string]json.RawMessage }
 	if err := json.Unmarshal(r, &c); err != nil {
 		t.Fatal(err)
 	}
@@ -336,6 +340,8 @@ func TestTheGuidesNumbersAreTheSites(t *testing.T) {
 	g := func(name string) any { return num(c.Grip, name, 1) }
 	gPct := func(name string) any { return num(c.Grip, name, 100) }
 	two := func(name string) any { return fmt.Sprintf("%.2f", g(name)) }
+	ev := func(name string) any { return num(c.Events, name, 1) }
+	over := func(name string) any { return num(c.Shifts, name, 100).(float64) - 100 } // a share of the limit, as % over it
 	texts := guideTexts(t)
 	for _, p := range []struct {
 		topic, format string
@@ -358,6 +364,9 @@ func TestTheGuidesNumbersAreTheSites(t *testing.T) {
 		{"grip", "over %v %% apart", []any{g("HALVES_APART_PCT")}},
 		{"grip", "under %v s at the limit", []any{g("HALF_LEAST_S")}},
 		{"grip", "spread is %v %% or more", []any{g("SPREAD_MOST_PCT")}},
+		{"grip", "Tested on %v dry tarmac and %v gravel recordings", []any{g("TESTED_TARMAC"), g("TESTED_GRAVEL")}},
+		{"not-known", "the recorded revs stop within %v %% over it", []any{over("OVER_LIMIT")}},
+		{"hits", "less than %v s after the end of the hit before", []any{ev("TOUCH_S")}},
 	} {
 		phrase := fmt.Sprintf(p.format, p.values...)
 		if !strings.Contains(texts[p.topic], phrase) {

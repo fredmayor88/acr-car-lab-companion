@@ -13,7 +13,7 @@ This server reads the player's saved runs of the rally game Assetto Corsa Rally 
 - The road and the tyres come from the player. Never guess them. When an answer refuses the tyres, ask the player again.
 - No value has a "good" range unless its text in `list_measurements` gives one. Time on the bump stop is not a problem by itself.
 - Unused grip has other reasons too: a crest, a narrow road, the next corner, or waiting for the car to turn. Look at the pedals, the steering and the corner first.
-- A first question about a run can take 10 to 20 seconds. An answer "Still calculating" asks for the same call again.
+- A first question about a run can take 10 to 20 seconds; "Still calculating" asks for the same call again.
 
 ## Topics
 
@@ -25,4 +25,5 @@ Call `guide` with one of these as `topic`:
 - `physics-model`: the model of the suspension and the tyres.
 - `setup-values`: each setup value and what it changes in the model.
 - `grip`: the slide share, unused grip on each road, grip used, the tyres check.
+- `hits`: hits, how hard and from which side.
 - `not-known`: what the data and the model cannot tell.

@@ -37,6 +37,15 @@ A setting's id is `Section.Axle.Name`, such as `Suspensions.Front.SpringStiffnes
 - An axle with a differential setting is a driven axle.
 - The model holds no differential: how the game shares the engine's force between the wheels, and what LSD Preload, LSD Power/Coast Ramp and Plates Number do there, is not known to the tools.
 
+## Two setups
+
+- `setup` with `against` (a setup's name) or `againstRun` (a second run of the same car) gives the values that differ, each with this setup's value and the other's, and the numbers at rest that differ. With `againstRun` the second setup is the one `run_overview` names for that run. Only setups of one car can be set against each other.
+- `same` says that no value differs.
+- On different tyres, `tyresNote` says that the numbers at rest that differ can come from the tyres as well as from the settings. The game does not record which tyres were fitted.
+- A note says when the check of either run says its setup is most likely not the one driven: then the answer may not compare the setups that were driven.
+- A note says when the brake bias was moved during the stage in either run: the value compared is the setup's own; `run_overview` of that run gives `brakeBiasInStage`.
+- A second run without a setup, or whose setup its check refused, gives "not known" with the reason. The `setup` argument is the first run's: to set a known setup against it, name it with `against`.
+
 ## Not in the model
 
 - Settings the page does not edit (ABS, traction control, lights, force feedback, and on three cars an engine map and a throttle map) are kept in the save file, but nothing in the model uses them.

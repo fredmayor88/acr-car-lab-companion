@@ -39,6 +39,6 @@
 
 ## Older files
 
-- Runs saved before the run file kept the tyres' forces and slips have no `tyre.slipRatio`, `tyre.slipAngle`, `tyre.forceAlong` or `tyre.forceSideways`. Every value that needs them answers "not known" for that run, with the reason.
+- Runs saved before the run file kept the tyres' forces and slips have no `tyre.slipRatio`, `tyre.slipAngle`, `tyre.forceAlong` or `tyre.forceSideways`. Every value that needs them answers "not known" for that run, with the reason. Their hits are found from the push up on the car alone (topic `hits`).
 - Runs saved before the app sent the stage clock have no stage start: see above.
 - A file of an older page can hold a setup that lacks some of the car's settings. Such a setup is refused, never filled in from a default.

@@ -6,6 +6,7 @@
 
 - The road's surface (tarmac, gravel, snow, wet), the weather and the handbrake: the game does not send them. Wheels that nearly stop without the brake pedal are counted in the `events` note, not listed as lock-ups: whether the handbrake was pulled is not known.
 - Which tyres were fitted and which setup was driven: see topic `run-file`.
+- What a hit struck, and where on the body: the run holds only the push on the car (topic `hits`). In runs saved before 2026-12-16, without the tyres' forces, a hit's side, speed change and force are not known either.
 - Sent as 0 in every recording so far: tyre wear, dirt, the inner, middle and outer tyre temperatures, damage to the body and the suspension, brake pressure, ABS and traction control activity, turbo boost. `tyre.temperature` is the one tyre temperature the game sends.
 
 ## Calculated, but not given
@@ -24,6 +25,7 @@ These are not given: they could not be checked, or they are not worked out. The 
 ## Given, but an approximation
 
 - `suspension.floorClearance` is the floor's height per axle and side, over the straight line between the places where that axle's two tyres touch the road. The ground between the wheels is not recorded. Where it lies under that line (a hole, a ditch), the floor has more room than the value says; where it lies above it (a ridge, a rock), it has less. So a value below 0 does not prove that the floor touched the ground, and a value above 0 does not prove that it was clear. It also comes out below 0 in hard braking and heavy landings, with nothing recorded touching.
+- A hit's `peakForce` depends on the time between two records and can be higher in truth. A hit's side holds the friction too, so a wall at the car's side reads as left front or right front.
 
 ## Shifts and the limiter
 

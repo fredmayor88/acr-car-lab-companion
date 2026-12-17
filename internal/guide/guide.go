@@ -20,7 +20,7 @@ import (
 var files embed.FS
 
 // topics are the guide's topics, in the order the short version lists them: each is topics/<name>.md.
-var topics = []string{"workflow", "signs-and-units", "run-file", "physics-model", "setup-values", "grip", "not-known"}
+var topics = []string{"workflow", "signs-and-units", "run-file", "physics-model", "setup-values", "grip", "hits", "not-known"}
 
 // ToolName is the guide tool's name.
 const ToolName = "guide"
