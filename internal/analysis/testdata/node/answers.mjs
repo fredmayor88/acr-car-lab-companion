@@ -60,6 +60,8 @@ const questions = [
   { tool: 'shifts', args: { run, road: 'dry' } },
   { tool: 'shifts', args: { run: other, most: 2 } },
   { tool: 'unused_grip', args: { run, road: 'dry', tyre: 'TarmacSoft' } },
+  { tool: 'unused_grip', args: { run, road: 'wet', tyre: 'TarmacWet' } },
+  { tool: 'unused_grip', args: { run: other, road: 'snow', tyre: 'FullSnow' } },
   { tool: 'compare_runs', args: { run, other, values: ['suspension.wheelTravel'], points: 10 } },
   { tool: 'setup', args: { run } },
   { tool: 'setup', args: { car: 'lancia-stratos', setup: 'Tarmac · Balanced', against: 'Gravel · Balanced' } },

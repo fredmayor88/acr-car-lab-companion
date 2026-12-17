@@ -79,15 +79,18 @@ func TestEveryMeasurementIDInTheGuideIsInTheTable(t *testing.T) {
 // answerWords are the words the guide writes in backticks that are neither a tool, an argument nor a topic: fields of
 // the answers and values of arguments. Each must be a word of the site's js/analysis.
 var answerWords = []string{
-	"dry", "unknown", "share", // values of road, tyre and stats
+	"dry", "wet", "snow", "unknown", "share", // values of road, tyre and stats
 	"setup",                                                   // the field that names an answer's setup
 	"s", "other_s", "otherBehind_s", "otherLost_s", "atStart", // compare_runs
 	"inCorners", "onStraights", "corner", "sidewaysG", "pedals", "limit", "halvesApartPct", "spreadPct", "noGripUsed",
-	"forceOverLoad", "forcesUnderPct", "tyreConfirmedValue", // unused_grip
+	"forceOverLoad", "rule", "highestForce", "forceOfHighestPct", "limitSeconds", "reachedLimit", // unused_grip
+	"tyreCheck", "forces", "ratio", "alsoFit", // the tyres check
 	"judged", "notJudged", "reasons", "overLimit_pct", "revsMatch_pct", "throttlePeak_pct", "throttleLead_s", "slipFromShift_pct",
 	"effect", "effectNotJudged", "throttle", "wheelspin", "limiter", "nearLimiter", "unsteady", "loose", "surface", // shifts
 	"side", "slidePoints", // events' slides
-	"brakeBiasInStage", // run_overview's setup check
+	"brakeEnd", "brakeRising", "slow", // shifts' downshifts
+	"brakeBiasInStage", "forcesRecorded", "namesInGame", "tyresForSurface", "modelUses", // run_overview
+	"radiusFromTyresFor", // setup
 }
 
 // TestEveryWordInBackticksIsTheSites: every word the guide writes in backticks is one of the embedded site's tools or

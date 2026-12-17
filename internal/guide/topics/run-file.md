@@ -10,7 +10,7 @@
 ## What is not recorded
 
 - The road's surface, the weather and the handbrake: the game does not send them.
-- Which tyres are fitted: the game's tyre name field is empty. The tyres in the file are the page's choice, not a recording.
+- Which tyres are fitted: the game's tyre name field is empty. The tyres in the file are the page's choice, not a recording. In `run_overview`, `tyresForSurface` and `modelUses` are the tyres the page picks for the setup's surface, never the tyres fitted; `forcesRecorded` says only whether the file holds the tyres' forces and slip.
 - Which setup was driven: the setup in the file is the one selected on the page. The setup check compares it with the run.
 - Tyre wear, dirt, damage, brake pressure, ABS and traction control activity, turbo boost and the inner, middle and outer tyre temperatures: the game sends 0 for them in every recording so far.
 
