@@ -2,6 +2,8 @@
 
 `setup` gives what the model works out from a setup at rest, as the site's Setups page shows it; its description lists what. The roll centre, the front and rear roll stiffness, the damping ratio, and camber and toe along the travel are not known: the answer gives the reasons. A value outside what the car's data takes is worked out all the same and marked `legal: false`; `changes` takes such a number as it is, unless it cannot be a real value. How the car would behave on the road with other values is not known to the tools. The model works with the tyres the page picks for the setup's surface (`tyresForSurface`, `modelUses`), and `radiusFromTyresFor` names the surface whose tyres set the gearing's rolling radius: none of them is the tyres fitted.
 
+With `car` alone, `setup` lists the car's default setups, the player's own and the tyres. With a setup: every legal value on its surface, as a range with its step or all options. `optionsBy` gives them for each option of the setting in `dependsOn` (calipers by disc, pads by caliper). `changes` takes one value or a whole setup: `changed.notLegal` names the illegal numbers, a wrong option is refused.
+
 A setting's id is `Section.Axle.Name`, such as `Suspensions.Front.SpringStiffness`; Axle is Front, Rear, Centre for a centre differential, or BrakesMain and GearboxMain for a setting of the whole car. Not every car has every setting. A surface can narrow a setting's range: Spring Stiffness on gravel on six cars.
 
 ## Springs

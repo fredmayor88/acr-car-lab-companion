@@ -94,7 +94,7 @@ var answerWords = []string{
 	"side", "slidePoints", // events' slides
 	"brakeEnd", "brakeRising", "slow", // shifts' downshifts
 	"brakeBiasInStage", "forcesRecorded", "namesInGame", "tyresForSurface", "modelUses", // run_overview
-	"radiusFromTyresFor", "same", "tyresNote", // setup
+	"radiusFromTyresFor", "same", "tyresNote", "optionsBy", "dependsOn", "notLegal", // setup
 	"touches", "hitTouches", "hardestAt", "hits", "speedChangeKmh", "speedBeforeKmh", "impulse", "meanForce", "duration", "peakForce",
 	"pushedFrom", "angle", "up", "word", "severalPushes", "largestPushUp", // hits
 }

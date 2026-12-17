@@ -58,6 +58,7 @@ How it works:
 - The first question about a run takes longer, because the run is calculated first. Later questions are fast.
 - It says "not known" when a value cannot be worked out reliably. The game does not record the state of the road or which tyres were fitted, so the AI program asks you.
 - The companion sends nothing over the internet. But the AI program sends what it reads to the company behind it, as it does with everything else you give it.
+- It gives every value the game allows for each setting of a car, and checks a whole setup against them.
 - It gives measurements and explains how the car works. What to change on the setup is the AI program's own opinion, and it can be wrong.
 
 ## Get it and start it
