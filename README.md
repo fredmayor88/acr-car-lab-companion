@@ -35,7 +35,7 @@ While the game is open, this costs about 1% of one processor core, and a little 
 
 ## Use it with an AI program (experimental)
 
-An AI program on your PC, for example Claude Desktop or the ChatGPT desktop app, can answer questions about the runs you saved: where you brake for a corner, what the suspension does in it, where you lose time against another run. It uses MCP, a standard way for AI programs to use tools.
+An AI program on your PC, for example Claude Desktop or the ChatGPT desktop app, can answer questions about the runs you saved: where you brake for a corner, what the suspension does in it, whether you shift too early or too late, where you lose time against another run. It uses MCP, a standard way for AI programs to use tools.
 
 1. Right-click the icon next to the clock and check **Enable MCP (experimental)**. It is off until you check it.
 2. Click **How to connect the MCP** and follow the steps. They hold the lines to copy.
