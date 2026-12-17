@@ -1,7 +1,9 @@
 // What the site's modules use and the engine (QuickJS 2026-06-04) lacks: TextDecoder (utf-8 and utf-16le, with fatal
 // and ignoreBOM, as the WHATWG Encoding standard decodes them), TextEncoder, atob, btoa, and a console that says nothing
-// (in the app's MCP mode standard output carries only the protocol). Each is added only where the engine has none.
-// Runs once as a global script before any module. testdata/js/text.js checks it against Node.
+// (in the app's MCP mode standard output carries only the protocol). Each of these is added only where the engine has
+// none. One replaces the engine's own: WeakMap (at the end of this file), as the engine's keeps memory it should free.
+// Runs once as a global script before any module. testdata/js/text.js checks it against Node, and
+// testdata/js/weakmap.js checks the WeakMap against the language's.
 (() => {
   const g = globalThis;
   const define = (name, value) => {
@@ -170,4 +172,58 @@
   define('atob', atob);
   define('btoa', btoa);
   define('console', { log: quiet, info: quiet, warn: quiet, error: quiet, debug: quiet, trace: quiet });
+})();
+
+// WeakMap, in place of the engine's own. The engine's holds each value strongly as long as the map lives, so a value
+// that refers back to its key (directly or through a closure) keeps the key and itself for ever. The site's caches are
+// module-level WeakMaps of that kind (run columns or an axle -> what was worked out from them), so every run asked about
+// stayed in memory. Here each map has a class of its own, and the value is kept on the key in that class's private
+// field: the value lives with the key, and the engine's garbage collector frees the two together. A private field can
+// be put on any object, a frozen one too, and Reflect.ownKeys, spread and JSON of the key do not show it. Unlike the
+// language's, a value stays on its key when the map is dropped and the key lives on: the site's maps live as long as
+// the engine. Keys are objects and functions only (the language also takes symbols that are not registered).
+(() => {
+  const canBeKey = k => (typeof k === 'object' && k !== null) || typeof k === 'function';
+  // its constructor gives back the object handed to it, so a class extending it puts its private fields on that object
+  class Stamp { constructor(o) { return o; } }
+  class WeakMap {
+    #slot;
+    constructor(entries = undefined) {
+      class Slot extends Stamp {
+        #held = true;
+        #value;
+        static has(k) { return canBeKey(k) && #held in k && k.#held; }
+        static get(k) { return Slot.has(k) ? k.#value : undefined; }
+        static set(k, v) {
+          if (!(#held in k)) new Slot(k);
+          k.#held = true;
+          k.#value = v;
+        }
+        static delete(k) {
+          if (!Slot.has(k)) return false;
+          k.#held = false;
+          k.#value = undefined;
+          return true;
+        }
+      }
+      this.#slot = Slot;
+      if (entries === undefined || entries === null) return;
+      const add = this.set;
+      if (typeof add !== 'function') throw new TypeError('WeakMap: set is not a function');
+      for (const entry of entries) {
+        if (!canBeKey(entry)) throw new TypeError('WeakMap: an entry is not an object');
+        add.call(this, entry[0], entry[1]);
+      }
+    }
+    has(k) { return this.#slot.has(k); }
+    get(k) { return this.#slot.get(k); }
+    set(k, v) {
+      if (!canBeKey(k)) throw new TypeError('WeakMap: the key is not an object');
+      this.#slot.set(k, v);
+      return this;
+    }
+    delete(k) { return this.#slot.delete(k); }
+  }
+  Object.defineProperty(WeakMap.prototype, Symbol.toStringTag, { value: 'WeakMap', configurable: true });
+  Object.defineProperty(globalThis, 'WeakMap', { value: WeakMap, writable: true, configurable: true });
 })();
