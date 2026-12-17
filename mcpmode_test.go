@@ -23,6 +23,7 @@ import (
 
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/guide"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/jsengine"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/lang"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/settings"
 )
 
@@ -307,11 +308,19 @@ func TestMCPProcess(t *testing.T) {
 	}
 
 	// the checkbox off while it runs, then on again
-	set.MCP = false
+	set.MCP, set.Language = false, "en" // the menu's language is the setting's, or Windows' when none: fixed here
 	writeSettings(t, places.appDir, set)
 	if text, isError := c.call("list_runs", `{}`); !isError || !strings.Contains(text, `Turn on "Enable MCP"`) {
 		t.Errorf("off: %v %s", isError, text)
 	}
+	// the menu line's name in the language the tray uses now: a change of the setting counts at the next call
+	set.Language = "es"
+	writeSettings(t, places.appDir, set)
+	if text, isError := c.call("list_runs", `{}`); !isError || !strings.Contains(text, `Turn on "`+lang.Pick("es", nil).Texts.EnableMCP+`" in the menu`) {
+		t.Errorf("off, Spanish menu: %v %s", isError, text)
+	}
+	set.Language = "en"
+	writeSettings(t, places.appDir, set)
 	if text, isError := c.call("guide", `{}`); !isError || !strings.Contains(text, `Turn on "Enable MCP"`) {
 		t.Errorf("the guide when off: %v %s", isError, text)
 	}

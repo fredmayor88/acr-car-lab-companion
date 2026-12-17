@@ -17,6 +17,7 @@ import (
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/bridge"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/game"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/guide"
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/lang"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/mcp"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/settings"
 )
@@ -124,6 +125,7 @@ func serveMCP(in io.Reader, out io.Writer, args []string, p mcpPlaces, files fs.
 		served <- mcp.Serve(context.Background(), &endReader{r: in, ended: inputEnded}, out, mcp.Options{
 			Version:      version,
 			Enabled:      func() bool { return load().MCP },
+			MenuName:     func() string { return lang.Pick(load().Language, systemLanguages()).Texts.EnableMCP },
 			Analysis:     guide.With(a),
 			Logf:         lg.Printf,
 			Instructions: guide.Instructions(),

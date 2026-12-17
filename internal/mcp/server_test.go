@@ -944,3 +944,39 @@ func (r *raw) readAny(t *testing.T) string {
 		return ""
 	}
 }
+
+const offEnglish = `Turn on "Enable MCP" in the menu of ACR Setup Studio Companion, next to the clock.`
+
+func TestOffTextNamesTheMenuLine(t *testing.T) {
+	var name atomic.Pointer[string]
+	set := func(s string) { name.Store(&s) }
+	set("Activar MCP")
+	a := &stand{tools: testTools, answer: echo}
+	s := start(t, Options{Enabled: func() bool { return false }, MenuName: func() string { return *name.Load() }, Analysis: a}, "")
+
+	if got := textOf(t, call(t, s, "list_runs", `{}`)); got != `Turn on "Activar MCP" in the menu of ACR Setup Studio Companion, next to the clock.` {
+		t.Errorf("Spanish menu: %q", got)
+	}
+	// the language changes between two calls: the next call uses the new one
+	set("MCPを有効にする")
+	if got := textOf(t, call(t, s, "list_runs", `{}`)); got != `Turn on "MCPを有効にする" in the menu of ACR Setup Studio Companion, next to the clock.` {
+		t.Errorf("after the change: %q", got)
+	}
+	set("Enable MCP")
+	if got := textOf(t, call(t, s, "list_runs", `{}`)); got != offEnglish {
+		t.Errorf("English menu: %q", got)
+	}
+	if a.calls.Load() != 0 {
+		t.Fatal("the analysis was called while off")
+	}
+}
+
+func TestOffTextWithoutAMenuName(t *testing.T) {
+	a := &stand{tools: testTools, answer: echo}
+	for name, f := range map[string]func() string{"no function": nil, "empty name": func() string { return "" }} {
+		s := start(t, Options{Enabled: func() bool { return false }, MenuName: f, Analysis: a}, "")
+		if got := textOf(t, call(t, s, "list_runs", `{}`)); got != offEnglish {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}

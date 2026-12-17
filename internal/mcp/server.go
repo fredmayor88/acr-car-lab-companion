@@ -38,8 +38,11 @@ type Tool struct {
 
 // Options of Serve.
 type Options struct {
-	Version  string
-	Enabled  func() bool // read at every call, and again before a result is given; required
+	Version string
+	Enabled func() bool // read at every call, and again before a result is given; required
+	// MenuName is the name of the "Enable MCP" line in the tray menu as the player sees it now, in the menu's
+	// language. Read at every call that answers with the off text. nil, or "" from it: "Enable MCP".
+	MenuName func() string
 	Analysis Analysis
 	Logf     func(string, ...any) // nil: no log
 	// Wait is how long a call waits for its calculation before it answers stillText; 0: 40 s.
@@ -52,12 +55,21 @@ const (
 	serverName  = "acr-setup-studio"
 	defaultWait = 40 * time.Second
 
-	offText    = `Turn on "Enable MCP" in the menu of ACR Setup Studio Companion, next to the clock.`
-	stillText  = "Still calculating. Call this tool again with the same arguments."
-	failedText = "The calculation failed. The details are in mcp.log."
+	defaultMenuName = "Enable MCP"
+	stillText       = "Still calculating. Call this tool again with the same arguments."
+	failedText      = "The calculation failed. The details are in mcp.log."
 
 	listRuns = "list_runs" // the tool whose answer changes when a run is saved
 )
+
+// offText is what a call answers while the MCP is off. It stays English, for the AI program, but the quoted name is the
+// menu line's, as the player sees it.
+func offText(name string) string {
+	if name == "" {
+		name = defaultMenuName
+	}
+	return `Turn on "` + name + `" in the menu of ACR Setup Studio Companion, next to the clock.`
+}
 
 // errServerEnded is why a call ends that waited when the server ended.
 var errServerEnded = errors.New("the server ended")
@@ -102,7 +114,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 			return err
 		}
 	}
-	s := &server{ctx: ctx, logf: logf, enabled: o.Enabled, wait: o.Wait}
+	s := &server{ctx: ctx, logf: logf, enabled: o.Enabled, menuName: o.MenuName, wait: o.Wait}
 	if s.wait <= 0 {
 		s.wait = defaultWait
 	}
@@ -147,11 +159,20 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 }
 
 type server struct {
-	ctx     context.Context // Serve's
-	logf    func(string, ...any)
-	enabled func() bool
-	wait    time.Duration
-	works   *works
+	ctx      context.Context // Serve's
+	logf     func(string, ...any)
+	enabled  func() bool
+	menuName func() string // may be nil
+	wait     time.Duration
+	works    *works
+}
+
+// offText is the off text with the menu line's name now.
+func (s *server) offText() string {
+	if s.menuName == nil {
+		return offText("")
+	}
+	return offText(s.menuName())
 }
 
 // call answers one call of a tool.
@@ -164,7 +185,7 @@ func (s *server) call(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallT
 	what := tool + runNames(args)
 	if !s.enabled() {
 		s.logf("call %s took %s: off", what, since(began))
-		return text(offText, true), nil
+		return text(s.offText(), true), nil
 	}
 
 	// The call ends when the AI program cancels it, the input closes (both through ctx) or the server ends.
@@ -184,7 +205,7 @@ func (s *server) call(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallT
 			s.works.promise(w)
 		}
 		s.logf("call %s took %s: off", what, since(began))
-		return text(offText, true), nil
+		return text(s.offText(), true), nil
 	}
 	var r result
 	if got == ready {
