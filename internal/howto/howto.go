@@ -16,6 +16,9 @@ import (
 // FileName is the instructions' file in the program's folder; the same in every language.
 const FileName = "How to connect the MCP.txt"
 
+// ReleasesURL is the page of the latest release, where acr-setup-studio-companion.mcpb is.
+const ReleasesURL = "https://github.com/fredmayor88/acr-setup-studio-companion/releases/latest"
+
 // jsonString is s as a JSON string with its quotes. Characters such as & < > stay readable.
 func jsonString(s string) string {
 	var b bytes.Buffer
@@ -51,6 +54,10 @@ func Text(t lang.Texts, exe string) string {
 	line("Arguments: --mcp")
 	line("")
 	line("Claude Desktop")
+	line(t.HowToClaudeFileShort)
+	line(ReleasesURL)
+	line(t.HowToClaudeFileInstall)
+	line(t.HowToClaudeFileCopy)
 	line(t.HowToClaudeDesktop)
 	line(t.HowToClaudeDesktopFile)
 	line("{")
@@ -62,6 +69,7 @@ func Text(t lang.Texts, exe string) string {
 	line("  }")
 	line("}")
 	line(t.HowToClaudeDesktopNote)
+	line(t.HowToClaudeFileOne)
 	line("")
 	line("Claude Code")
 	line(t.HowToClaudeCode)

@@ -82,6 +82,10 @@ type Texts struct {
 	HowToClaudeDesktop     string
 	HowToClaudeDesktopFile string
 	HowToClaudeDesktopNote string
+	HowToClaudeFileShort   string
+	HowToClaudeFileInstall string
+	HowToClaudeFileCopy    string
+	HowToClaudeFileOne     string
 	HowToClaudeCode        string
 	HowToOther             string
 	HowToOtherText         string

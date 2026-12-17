@@ -33,9 +33,18 @@ jobs:
           hash=$(sha256sum acr-setup-studio-companion.exe | cut -d' ' -f1)
           printf '%s  %s\n' "$hash" "acr-setup-studio-companion.exe" > acr-setup-studio-companion.exe.sha256
           sha256sum -c acr-setup-studio-companion.exe.sha256
+      # the install file of Claude Desktop: the released exe, packed with the licence files
+      - name: Bundle
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          go run ./tools/mcpb -exe acr-setup-studio-companion.exe -version "${version}" -out acr-setup-studio-companion.mcpb
+          hash=$(sha256sum acr-setup-studio-companion.mcpb | cut -d' ' -f1)
+          printf '%s  %s\n' "$hash" "acr-setup-studio-companion.mcpb" > acr-setup-studio-companion.mcpb.sha256
+          sha256sum -c acr-setup-studio-companion.mcpb.sha256
       - name: Draft release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes "" acr-setup-studio-companion.exe acr-setup-studio-companion.exe.sha256 THIRD-PARTY-LICENSES.txt
+          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes "" acr-setup-studio-companion.exe acr-setup-studio-companion.exe.sha256 acr-setup-studio-companion.mcpb acr-setup-studio-companion.mcpb.sha256 THIRD-PARTY-LICENSES.txt

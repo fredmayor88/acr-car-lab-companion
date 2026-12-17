@@ -40,6 +40,15 @@ An AI program on your PC, for example Claude Desktop or the ChatGPT desktop app,
 1. Right-click the icon next to the clock and check **Enable MCP**. It is off until you check it.
 2. Click **How to connect the MCP** and follow the steps. They hold the lines to copy.
 
+For Claude Desktop:
+
+- The short way: download `acr-setup-studio-companion.mcpb` from the page of the latest release:
+  https://github.com/fredmayor88/acr-setup-studio-companion/releases/latest
+- In Claude: Settings > Desktop app > Extensions > Manage > Advanced settings > Install Extension…, then choose the file.
+- The file holds its own copy of the companion. When you install a new version of the companion, install the new file too.
+- The other way: Settings > Desktop app > Extensions > Edit config. In some versions: Settings > Developer > Edit config. **How to connect the MCP** holds the lines to put in that file.
+- Use only one of the two ways.
+
 How it works:
 
 - The AI program starts the companion's exe itself, with `--mcp`. This also works when the companion is not open. It opens no port and no window.

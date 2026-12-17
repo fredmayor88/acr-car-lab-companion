@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,7 +31,11 @@ Command to launch: C:\Program Files\ACR\acr-setup-studio-companion.exe
 Arguments: --mcp
 
 Claude Desktop
-Settings > Desktop app > Extensions > Edit config. In some versions: Settings > Developer > Edit config.
+The short way: download acr-setup-studio-companion.mcpb from the page of the latest release:
+https://github.com/fredmayor88/acr-setup-studio-companion/releases/latest
+In Claude: Settings > Desktop app > Extensions > Manage > Advanced settings > Install Extension…, then choose the file.
+The file holds its own copy of the companion. When you install a new version of the companion, install the new file too.
+The other way: Settings > Desktop app > Extensions > Edit config. In some versions: Settings > Developer > Edit config.
 This shows the file claude_desktop_config.json. Close Claude, open the file in Notepad and put this in it:
 {
   "mcpServers": {
@@ -41,6 +46,7 @@ This shows the file claude_desktop_config.json. Close Claude, open the file in N
   }
 }
 If the file already has other content, keep it and add only the "mcpServers" part. If it already has "mcpServers", add only the "acr-setup-studio" part to it.
+Use only one of the two ways.
 
 Claude Code
 Run this in a terminal:
@@ -109,6 +115,49 @@ func TestEveryLanguageHasTheSameLines(t *testing.T) {
 		}
 		for _, keep := range []string{"acr-setup-studio", "--mcp", exe, "STDIO", l.Texts.EnableMCP} {
 			if !strings.Contains(text, keep) {
+				t.Errorf("%s: no %q", l.Code, keep)
+			}
+		}
+	}
+}
+
+// The Claude Desktop part opens with the install file, then the config file as the other way; Claude's own menu names
+// stay English in every language.
+func TestInstallFileComesFirstInEveryLanguage(t *testing.T) {
+	exe := `C:\X\y.exe`
+	for _, l := range lang.All() {
+		text := Text(l.Texts, exe)
+		_, part, ok := strings.Cut(text, "\nClaude Desktop\n")
+		if !ok {
+			t.Fatalf("%s: no Claude Desktop part", l.Code)
+		}
+		part, _, _ = strings.Cut(part, "\nClaude Code\n")
+		lines := strings.Split(part, "\n")
+		if len(lines) < 7 {
+			t.Fatalf("%s: %d lines in the part", l.Code, len(lines))
+		}
+		want := []string{
+			l.Texts.HowToClaudeFileShort, ReleasesURL, l.Texts.HowToClaudeFileInstall, l.Texts.HowToClaudeFileCopy,
+			l.Texts.HowToClaudeDesktop, l.Texts.HowToClaudeDesktopFile,
+		}
+		if !slices.Equal(lines[:6], want) {
+			t.Errorf("%s: the part opens with %q", l.Code, lines[:6])
+		}
+		if lines[len(lines)-2] != l.Texts.HowToClaudeFileOne {
+			t.Errorf("%s: the part does not end with the one-way line: %q", l.Code, lines[len(lines)-2])
+		}
+		for _, keep := range []string{"acr-setup-studio-companion.mcpb"} {
+			if !strings.Contains(l.Texts.HowToClaudeFileShort, keep) {
+				t.Errorf("%s: no %q in the short way", l.Code, keep)
+			}
+		}
+		for _, keep := range []string{"Settings > Desktop app > Extensions > Manage > Advanced settings > Install Extension…"} {
+			if !strings.Contains(l.Texts.HowToClaudeFileInstall, keep) {
+				t.Errorf("%s: no %q", l.Code, keep)
+			}
+		}
+		for _, keep := range []string{"Settings > Desktop app > Extensions > Edit config", "Settings > Developer > Edit config"} {
+			if !strings.Contains(l.Texts.HowToClaudeDesktop, keep) {
 				t.Errorf("%s: no %q", l.Code, keep)
 			}
 		}
