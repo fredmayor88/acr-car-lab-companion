@@ -247,7 +247,9 @@ func (a *Analysis) hostLog(args []json.RawMessage) (any, error) {
 		}
 		text = text[:cut] + " [cut]"
 	}
-	if strings.Contains(text, "out of memory") {
+	// the site logs "<tool> failed: <the error's message, or the error>": QuickJS throws null when it cannot even make
+	// the error object, so a null there is the memory running out as much as "out of memory" is
+	if first, _, _ := strings.Cut(text, "\n"); strings.Contains(text, "out of memory") || strings.HasSuffix(first, " failed: null") {
 		a.outOfMemory.Store(true)
 	}
 	a.logf("analysis: %s", mcp.CutPaths(text))

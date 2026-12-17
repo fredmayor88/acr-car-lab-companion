@@ -60,7 +60,7 @@ type Analysis struct {
 	// memoryLimit is what the engine's JavaScript may use (jsengine.MemoryLimit); maxRunBytes the largest run file read.
 	memoryLimit int64
 	maxRunBytes int64
-	outOfMemory atomic.Bool // the site's analysis logged "out of memory" during the question
+	outOfMemory atomic.Bool // the site's analysis logged "out of memory", or a thrown null, during the question
 
 	mu     sync.Mutex // guards eng, closed, last and idle
 	eng    *jsengine.Engine
@@ -336,8 +336,9 @@ func (a *Analysis) Answer(ctx context.Context, tool string, args json.RawMessage
 
 // ranOutOfMemory tells whether the question met the memory limit of e, the engine that answered it: JavaScript's
 // "out of memory" came out of the call; or the call failed, or the site answered "internal", and either the site
-// logged "out of memory" or e cannot even make 64 KB more (the memory is still held, and the site's log line could
-// not be written). A log line beside a normal answer does not count.
+// logged "out of memory" or a thrown null (QuickJS throws null when it cannot even make the error object), or e cannot
+// even make 64 KB more (the memory is still held, and the site's log line could not be written). A log line beside a
+// normal answer does not count.
 func (a *Analysis) ranOutOfMemory(ctx context.Context, e *jsengine.Engine, text string, err error) bool {
 	if jsengine.IsOutOfMemory(err) {
 		return true
