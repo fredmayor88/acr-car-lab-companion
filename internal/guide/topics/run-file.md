@@ -17,7 +17,9 @@
 ## The setup check
 
 - At the settled end of a standstill, the check compares the springs, the adjuster rings and the anti-roll bars of the setup with the spring compression the run recorded. It cannot see the dampers, camber or toe.
-- It also compares the recorded brake bias with the setup's Front Bias. A difference of more than half a step means another setup was driven. When only the bias differs, the springs, rings and bars fit, and the model values are still given.
+- It also compares the brake bias recorded at the stage's start with the setup's Front Bias. A difference of more than half a step means another setup was driven. When only the bias differs, the springs, rings and bars fit, and the model values are still given.
+- The player can move the brake bias during a stage with keys the game lets them assign. When the bias moved, the check's `brakeBiasInStage` gives each value and the stage time it was set.
+- The setup check reads the whole run file, as its standstill can lie before the start.
 - The check also refuses a setup when, with it, a wheel would be past the travel the setup allows in too many records.
 - Without a long enough standstill the check gives no verdict.
 - When the check refuses the setup saved with the run, there are no model values; the answer says why. A setup named with the `setup` argument is always used, and the check's result for it is in the answer.
@@ -29,8 +31,10 @@
 
 ## The stage
 
-- The stage's start and finish come from the game's stage clock. When the run holds more than one attempt, the last finished attempt counts, and the answer's note says so.
-- A run without a stage clock, or with one that never runs, is taken whole from its first record, and the answer says so.
+- Every answer covers the stage only, from the start line to the finish. What was recorded before the start and after the finish is in no statistic, list or series.
+- Every time in an answer is the stage time of the game's clock, the time the player sees.
+- The stage's start and finish come from the game's stage clock. When the run holds more than one attempt, the last finished attempt counts, else the one whose clock rose most, and the answer's note says so.
+- A run without a stage clock, or with one that never runs, is taken whole from its first record, and the answer says so. Its times are the recorded time from its first record. A run that does not hold the stage's start counts the same way from its first record on the stage.
 - The stage time is the time the game's clock showed at the finish.
 
 ## Older files

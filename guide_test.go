@@ -84,6 +84,10 @@ var answerWords = []string{
 	"s", "other_s", "otherBehind_s", "otherLost_s", "atStart", // compare_runs
 	"inCorners", "onStraights", "corner", "sidewaysG", "pedals", "limit", "halvesApartPct", "spreadPct", "noGripUsed",
 	"forceOverLoad", "forcesUnderPct", "tyreConfirmedValue", // unused_grip
+	"judged", "notJudged", "reasons", "overLimit_pct", "revsMatch_pct", "throttlePeak_pct", "throttleLead_s", "slipFromShift_pct",
+	"effect", "effectNotJudged", "throttle", "wheelspin", "limiter", "nearLimiter", "unsteady", "loose", "surface", // shifts
+	"side", "slidePoints", // events' slides
+	"brakeBiasInStage", // run_overview's setup check
 }
 
 // TestEveryWordInBackticksIsTheSites: every word the guide writes in backticks is one of the embedded site's tools or

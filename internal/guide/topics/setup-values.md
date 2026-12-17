@@ -22,11 +22,11 @@ A setting's id is `Section.Axle.Name`, such as `Suspensions.Front.SpringStiffnes
 
 - Pressure (`Wheels.<Axle>.TyrePressure`, psi): the tyre's vertical stiffness is its deflated stiffness + a gain per psi × the pressure. The recorded `tyre.pressure` starts at the setup's value. What the game's grip does with the pressure is not known.
 - Camber (`Wheels.<Axle>.Camber`, degrees): the static camber at the design position; the geometry adds its camber change along the travel.
-- Toe (`Wheels.<Axle>.Toe`, m): a length change of the steering rod. Positive is toe-in on both axles. On the Lancia Stratos +0.001 m is 0.49° of toe-in per front wheel and 0.23° per rear wheel.
+- Toe (`Wheels.<Axle>.Toe`, m): a length change of the steering rod. Positive is toe-in on both axles. On the Lancia Stratos +0.001 m is 0.49° of toe-in per front wheel and 0.23° per rear wheel. The rod also moves where the stops touch, by up to 5 mm of wheel travel, and the free travel to each stop is worked out along the geometry with the setup's toe.
 
 ## Brakes
 
-- Front Bias (`Brakes.BrakesMain.FrontBias`): the front brake bias, in steps of 0.005 from 0.25 to 0.75. The run records it as `brakes.bias` in percent (0.53 is 53), the same through the run; on a car without the setting it is 50.
+- Front Bias (`Brakes.BrakesMain.FrontBias`): the front brake bias, in steps of 0.005 from 0.25 to 0.75. The run records it as `brakes.bias` in percent (0.53 is 53) at each moment; on a car without the setting it is 50. The player can move the bias during a stage with keys the game lets them assign. The setup check compares the value at the stage's start.
 - `brakes.setupBias` is the Front Bias of the setup the run is worked out with, in percent, the same in every record.
 - `brakes.frontShare` is the front tyres' share of the braking force in the run. It is not the bias: engine braking and locked wheels are in it, and braking hard with no wheel locked, it differs from the bias on the recorded runs.
 - Discs, calipers, pads, master cylinders, the proportioning valve and the Handbrake Force have no part in the model's forces. The handbrake is not in the data.

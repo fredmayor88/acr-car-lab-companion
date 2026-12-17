@@ -19,7 +19,7 @@ The model is the site's model of the game's suspension and tyres, read from the 
 
 ## Bump stops and droop stops
 
-- A bump stop is a rubber that, in the car's data, touches at a wheel travel set by the car's geometry. Where the game's stop really touches was not confirmed, and the forces on the stops do not add up on every car. Its force rises with how far it is pressed in. From 70 % of its length it pushes back no harder; at 85 % the game has a rigid contact.
+- A bump stop is a rubber that, in the car's data, touches at a wheel travel set by the car's geometry and the setup's toe. Where the game's stop really touches was not confirmed, and the forces on the stops do not add up on every car. Its force rises with how far it is pressed in. From 70 % of its length it pushes back no harder; at 85 % the game has a rigid contact.
 - `suspension.onBumpStop` is 100 from the first touch. `suspension.bumpStopFull` is 100 from the 70 % point: the "bottoming out" event.
 - The 70 % rule was checked once in the game: the marks came where the driver felt the car bottom out. That the force stays the same between 70 % and 85 % is read from the program, not checked.
 - A droop stop holds the wheel at the bottom of its travel; on some cars it is a strap. `suspension.onDroopStop` is 100 while a wheel hangs on it.

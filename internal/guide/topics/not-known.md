@@ -17,10 +17,20 @@ These are not given: they could not be checked, or they are not worked out. The 
 - `tyre.squash`, `tyre.slipAngleFromMovement`, `tyre.gripCurve`, `axle.firstAtLimit`.
 - `balance.steeringExcess`, `balance.steeringDelay`: steering against what the turn needs, and the delay from steering to turning.
 - `weight.loadTransfer`: the load moved across each axle and its split into springs, anti-roll bars, stops, dampers and links.
-- `suspension.damperSpeed`, `suspension.damperForce`, `suspension.bumpStopForce`, `suspension.antiRollBarForce`, `suspension.floorClearance`. `suspension.compressionSpeed` gives the spring's speed.
+- `suspension.damperSpeed`, `suspension.damperForce`, `suspension.bumpStopForce`, `suspension.antiRollBarForce`. `suspension.compressionSpeed` gives the spring's speed.
 - `suspension.camberToRoad`, `suspension.toeWhileDriving`, `suspension.settlingTime`: not worked out. `suspension.wheelRateAtRest` belongs to the setup: `setup` gives it.
 - `drivetrain.gearRatio`, `drivetrain.powerToRoad`, `drivetrain.loss`.
-- The limiter: the car data's red line is not where the revs stop, so limiter hits are not known.
+
+## Given, but an approximation
+
+- `suspension.floorClearance` is the floor's height over the ground. It is worked out from the body's position over the four places where the tyres touch the road. The ground between the wheels is not recorded. So a value below 0 can mean a rut, a bank or a bump between the wheels, and is no proof that the floor touched the ground. It also comes out below 0 in hard braking and heavy landings, with nothing recorded touching.
+
+## Shifts and the limiter
+
+- The limiter is the car data's red line. With the clutch closed and no gear change, the recorded revs stop within 1 % over it; they pass it only after a downshift, while the clutch closes. `events` lists no limiter hits. `shifts` says which upshifts came right at the limiter and which downshifts took the revs over it.
+- What an early or late shift cost in seconds is not given. The judgement compares only the push just before and just after the shift.
+- No ideal shift revs are given as a number. `shifts` only names the pairs of gears where the gear below pushes harder right up to the limiter.
+- A shift that is not judged may have been early, late or right: the records do not tell which.
 
 ## The game's model
 

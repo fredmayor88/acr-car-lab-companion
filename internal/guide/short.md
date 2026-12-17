@@ -1,10 +1,10 @@
-This server reads the player's saved runs of the rally game Assetto Corsa Rally and answers questions about them. It only reads and changes nothing. Start with `guide` or `list_runs`. Before `unused_grip` or any grip value, ask the player whether the road was dry, wet or snowy (dry tarmac and dry gravel are both `dry`) and which tyres were fitted: the game records neither. Say which parts of your answer are measured and which are your own opinion. "Not known" is an answer: give the player its reason.
+This server reads the player's saved runs of the rally game Assetto Corsa Rally and answers questions on them. It only reads and changes nothing. Start with `guide` or `list_runs`. Before `shifts`, `unused_grip` or a grip value, ask the player whether the road was dry, wet or snowy (dry tarmac and dry gravel are both `dry`) and which tyres were fitted: the game records neither. Say which parts of your answer are measured and which are your own opinion. "Not known" is an answer: give the player its reason.
 
 ## How to work
 
-1. `list_runs`, then `run_overview` of the run the player means. It names the car, the setup the model works with, the setup check, and what this run cannot tell.
+1. `list_runs`, then `run_overview` of the run the player means. It names the car, the model's setup, the setup check, and what this run cannot tell.
 2. `list_measurements` without arguments gives the ids by group; with `group` or `search` it gives each value's unit, sign and meaning. `measure` gives statistics of values, `series` values over time or distance.
-3. `corners`, `events` and `unused_grip` find the places to look at. `compare_runs` sets two runs of the same stage side by side. `setup` gives a setup's values and what the model works out from them at rest.
+3. `corners`, `events`, `shifts` and `unused_grip` find the places to look at. `shifts` finds upshifts too early or too late, downshifts over the rev limit, and too high a gear. `compare_runs` sets two runs of one stage side by side. `setup` gives a setup's values and what the model works out from them at rest.
 4. Look at several measurements before you name a cause.
 
 ## Rules
@@ -13,7 +13,7 @@ This server reads the player's saved runs of the rally game Assetto Corsa Rally 
 - The road and the tyres come from the player. Never guess them. Send `tyreConfirmed` only with the value a refusal names, and only after the player confirmed the tyres.
 - No value has a "good" range unless its text in `list_measurements` gives one. Time on the bump stop is not a problem by itself.
 - Unused grip has other reasons too: a crest, a narrow road, the next corner, or waiting for the car to turn. Look at the pedals, the steering and the corner first.
-- The first question about a run, and the first that needs the model or a second run, can take 10 to 20 seconds. An answer "Still calculating" asks for the same call again.
+- A first question about a run can take 10 to 20 seconds. An answer "Still calculating" asks for the same call again.
 
 ## Topics
 
