@@ -29,15 +29,15 @@ A small Windows program for [ACR Setup Studio](https://acr-setup-studio.fredmayo
 
 While the game is open, the program reads the game's live driving data (speed, steering, pedals, tyres and so on) and the stage clock. The game updates it about 333 times a second. The program keeps the newest 25 minutes of driving, in memory only: older driving is dropped as new driving comes in. Only driving counts: time in the menus, in a pause or with the game closed drops nothing. A run from an hour ago is still there, as long as you have not driven more than the kept minutes since. You can set 15 to 60 minutes: right-click the icon next to the clock and choose **Driving kept**. When you close the program, the data is gone. The program writes a run to disk only when you press **Save…** in the page, into the runs folder: `Documents\ACR Setup Studio\Runs` unless you choose another folder (see "Tray menu" below).
 
-The companion does not send the data anywhere. If Windows keeps your Documents folder in OneDrive, OneDrive uploads the saved runs like your other documents. What an AI program can read is in "Use it with an AI program (experimental)" below. The program only answers the page https://acr-setup-studio.fredmayor.me, on this PC, with the same checks as for the save file. The page works out what the data means. With MCP on, the program does it too, only for saved runs. The program does not read your player name.
+The companion does not send the data anywhere. If Windows keeps your Documents folder in OneDrive, OneDrive uploads the saved runs like your other documents. What an AI program can read is in "Use it with an AI program" below. The program only answers the page https://acr-setup-studio.fredmayor.me, on this PC, with the same checks as for the save file. The page works out what the data means. With MCP on, the program does it too, only for saved runs. The program does not read your player name.
 
 While the game is open, this costs about 1% of one processor core, and a little more for a moment while the page loads a long run. When the game is closed, it does nothing.
 
-## Use it with an AI program (experimental)
+## Use it with an AI program
 
 An AI program on your PC, for example Claude Desktop or the ChatGPT desktop app, can answer questions about the runs you saved: where you brake for a corner, what the suspension does in it, whether you shift too early or too late, where you lose time against another run. It uses MCP, a standard way for AI programs to use tools.
 
-1. Right-click the icon next to the clock and check **Enable MCP (experimental)**. It is off until you check it.
+1. Right-click the icon next to the clock and check **Enable MCP**. It is off until you check it.
 2. Click **How to connect the MCP** and follow the steps. They hold the lines to copy.
 
 How it works:
@@ -124,7 +124,7 @@ Click the icon to see:
 - **Game: running**, **Game: closed** or **Game: unknown** (not clickable)
 - **Driving kept: 25 minutes…**: opens a small window where you set how many minutes of driving the program keeps, from 15 to 60
 - **Start with Windows**: when checked, the program starts when you sign in to Windows. If you move the exe or replace it with a newer one under another name, check **Start with Windows** again. If you turn the program off in the Startup apps list of Windows, the line shows unchecked.
-- **Enable MCP (experimental)**: a checkbox, saved in the settings file (`mcp`); unchecked by default. When it is checked, an AI program can ask about your saved runs (see "Use it with an AI program (experimental)" above).
+- **Enable MCP**: a checkbox, saved in the settings file (`mcp`); unchecked by default. When it is checked, an AI program can ask about your saved runs (see "Use it with an AI program" above).
 - **How to connect the MCP**: writes short instructions to `How to connect the MCP.txt` in the program's folder (next to the settings file) and opens it in your text editor, so you can copy the lines. It is rewritten each time, in the language of the menu.
 - **Language**: opens the list of languages (see "Languages" below)
 - **Open ACR Setup Studio**: opens the site in your browser

@@ -309,10 +309,10 @@ func TestMCPProcess(t *testing.T) {
 	// the checkbox off while it runs, then on again
 	set.MCP = false
 	writeSettings(t, places.appDir, set)
-	if text, isError := c.call("list_runs", `{}`); !isError || !strings.Contains(text, `Turn on "Enable MCP (experimental)"`) {
+	if text, isError := c.call("list_runs", `{}`); !isError || !strings.Contains(text, `Turn on "Enable MCP"`) {
 		t.Errorf("off: %v %s", isError, text)
 	}
-	if text, isError := c.call("guide", `{}`); !isError || !strings.Contains(text, `Turn on "Enable MCP (experimental)"`) {
+	if text, isError := c.call("guide", `{}`); !isError || !strings.Contains(text, `Turn on "Enable MCP"`) {
 		t.Errorf("the guide when off: %v %s", isError, text)
 	}
 	// the default folder when the settings name none

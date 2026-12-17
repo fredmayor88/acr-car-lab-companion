@@ -25,7 +25,7 @@ type Settings struct {
 	KeepMinutes int    `json:"keepMinutes"`        // minutes of driving kept, 15 to 60
 	RunsDir     string `json:"runsDir,omitempty"`  // the runs folder; empty = the default folder
 	Language    string `json:"language,omitempty"` // the language's code (lang.All); empty = the system's language
-	MCP         bool   `json:"mcp,omitempty"`      // "Enable MCP (experimental)"; false = off
+	MCP         bool   `json:"mcp,omitempty"`      // "Enable MCP"; false = off
 }
 
 // Defaults are the settings when the file does not exist or cannot be used.

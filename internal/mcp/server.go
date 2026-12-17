@@ -52,7 +52,7 @@ const (
 	serverName  = "acr-setup-studio"
 	defaultWait = 40 * time.Second
 
-	offText    = `Turn on "Enable MCP (experimental)" in the menu of ACR Setup Studio Companion, next to the clock.`
+	offText    = `Turn on "Enable MCP" in the menu of ACR Setup Studio Companion, next to the clock.`
 	stillText  = "Still calculating. Call this tool again with the same arguments."
 	failedText = "The calculation failed. The details are in mcp.log."
 

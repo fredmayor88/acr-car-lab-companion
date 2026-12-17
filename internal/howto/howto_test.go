@@ -13,7 +13,7 @@ import (
 
 const wantEnglish = `How to connect ACR Setup Studio Companion to your AI program
 
-1. Turn on "Enable MCP (experimental)" in the companion's tray menu.
+1. Turn on "Enable MCP" in the companion's tray menu.
 2. Add the companion to your AI program, as below.
 3. Close the AI program completely and start it again.
 4. Ask it about your saved runs. For example:

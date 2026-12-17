@@ -291,7 +291,7 @@ func TestOffThenOnWithoutARestart(t *testing.T) {
 
 	for _, tool := range []string{"list_runs", "measure"} {
 		res := call(t, s, tool, `{"run":"x.acrdrive"}`)
-		want := `Turn on "Enable MCP (experimental)" in the menu of ACR Setup Studio Companion, next to the clock.`
+		want := `Turn on "Enable MCP" in the menu of ACR Setup Studio Companion, next to the clock.`
 		if !res.IsError || textOf(t, res) != want {
 			t.Fatalf("%s: error %v, %q", tool, res.IsError, textOf(t, res))
 		}
@@ -814,7 +814,7 @@ func TestOffWhileWaitingKeepsTheResult(t *testing.T) {
 	enabled.Store(false) // switched off while the call waits
 	close(release)
 	res := <-out
-	want := `Turn on "Enable MCP (experimental)" in the menu of ACR Setup Studio Companion, next to the clock.`
+	want := `Turn on "Enable MCP" in the menu of ACR Setup Studio Companion, next to the clock.`
 	if !res.IsError || textOf(t, res) != want {
 		t.Fatalf("error %v, %q", res.IsError, textOf(t, res))
 	}

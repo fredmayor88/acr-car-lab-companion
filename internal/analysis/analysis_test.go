@@ -404,7 +404,7 @@ func TestThroughTheServer(t *testing.T) {
 
 	// the checkbox off, then on again
 	w.enabled.Store(false)
-	if text, isError := w.call("list_runs", `{}`); !isError || !strings.Contains(text, "Enable MCP (experimental)") {
+	if text, isError := w.call("list_runs", `{}`); !isError || !strings.Contains(text, "Enable MCP") {
 		t.Errorf("off: %v %s", isError, text)
 	}
 	w.enabled.Store(true)
