@@ -3,11 +3,15 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
+	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/analysis"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/guide"
@@ -120,22 +124,11 @@ func TestEveryWordInBackticksIsTheSites(t *testing.T) {
 	}
 	known = append(known, toolNames...)
 
-	// the answer words are the analysis' own
-	var source strings.Builder
-	err = fs.WalkDir(siteFiles(), "js/analysis", func(name string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(name, ".js") {
-			return err
-		}
-		b, err := fs.ReadFile(siteFiles(), name)
-		source.Write(b)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// the answer words are the analysis' own, in its code (not only in a comment)
+	code := analysisCode(t)
 	for _, w := range answerWords {
-		if !regexp.MustCompile(`\b` + w + `\b`).MatchString(source.String()) {
-			t.Errorf("%q is no word of the site's js/analysis", w)
+		if !regexp.MustCompile(`\b` + w + `\b`).MatchString(code) {
+			t.Errorf("%q is no word of the code of the site's js/analysis", w)
 		}
 	}
 	known = append(known, answerWords...)
@@ -152,6 +145,223 @@ func TestEveryWordInBackticksIsTheSites(t *testing.T) {
 	for _, tool := range toolNames {
 		if !seen[tool] {
 			t.Errorf("the guide never names the tool %s", tool)
+		}
+	}
+}
+
+// analysisCode is the code of every module of the site's js/analysis, without its comments (jsCode).
+func analysisCode(t *testing.T) string {
+	t.Helper()
+	var code strings.Builder
+	err := fs.WalkDir(siteFiles(), "js/analysis", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(name, ".js") {
+			return err
+		}
+		b, err := fs.ReadFile(siteFiles(), name)
+		code.WriteString(jsCode(string(b)))
+		code.WriteByte('\n')
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return code.String()
+}
+
+// jsCode is JavaScript source without its comments (// to the end of the line, and /* ... */), outside strings,
+// template texts (with their ${...}) and regular expression literals. A slash starts a regular expression where an
+// operand is expected: at the start, or after one of ( , = : [ ! & | ? { } ; + - * % < > ~ ^ or a return.
+func jsCode(src string) string {
+	var b strings.Builder
+	// modes: the code's own (with the depth of its braces, for the end of a ${...}), or a template's text
+	type mode struct {
+		template bool
+		braces   int
+	}
+	stack := []mode{{}}
+	last := byte(0) // the last character of code that is not a space
+	for i := 0; i < len(src); i++ {
+		c, top := src[i], &stack[len(stack)-1]
+		if top.template {
+			b.WriteByte(c)
+			switch {
+			case c == '\\' && i+1 < len(src):
+				i++
+				b.WriteByte(src[i])
+			case c == '`':
+				stack = stack[:len(stack)-1]
+				last = '`'
+			case c == '$' && i+1 < len(src) && src[i+1] == '{':
+				i++
+				b.WriteByte('{')
+				stack = append(stack, mode{})
+				last = '{'
+			}
+			continue
+		}
+		next := byte(0)
+		if i+1 < len(src) {
+			next = src[i+1]
+		}
+		switch {
+		case c == '/' && next == '/':
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+			b.WriteByte('\n')
+		case c == '/' && next == '*':
+			end := strings.Index(src[i+2:], "*/")
+			if end < 0 {
+				return b.String()
+			}
+			i += end + 3
+			b.WriteByte(' ')
+		case c == '\'' || c == '"':
+			j := i + 1
+			for j < len(src) && src[j] != c {
+				if src[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			b.WriteString(src[i:min(j+1, len(src))])
+			i, last = j, c
+		case c == '`':
+			b.WriteByte(c)
+			stack = append(stack, mode{template: true})
+		case c == '/' && (last == 0 || strings.IndexByte("(,=:[!&|?{};+-*%<>~^", last) >= 0 || strings.HasSuffix(strings.TrimRight(b.String(), " \t\n"), "return")):
+			j, class := i+1, false
+			for j < len(src) && (src[j] != '/' || class) && src[j] != '\n' {
+				switch src[j] {
+				case '\\':
+					j++
+				case '[':
+					class = true
+				case ']':
+					class = false
+				}
+				j++
+			}
+			b.WriteString(src[i:min(j+1, len(src))])
+			i, last = j, '/'
+		default:
+			b.WriteByte(c)
+			if c == '{' {
+				top.braces++
+			} else if c == '}' {
+				if top.braces == 0 && len(stack) > 1 {
+					stack = stack[:len(stack)-1]
+				} else {
+					top.braces--
+				}
+			}
+			if c != ' ' && c != '\t' && c != '\n' && c != '\r' {
+				last = c
+			}
+		}
+	}
+	return b.String()
+}
+
+func TestJSCode(t *testing.T) {
+	for src, want := range map[string]string{
+		"a = 1; // note\nb":             "a = 1; \nb",
+		"a /* x */ b":                   "a   b",
+		"s = '// no'; // yes":           "s = '// no'; \n",
+		"s = `x ${f('//')} // y` // z":  "s = `x ${f('//')} // y` \n",
+		"r = /['\"]\\/\\//g; // c":      "r = /['\"]\\/\\//g; \n",
+		"x = a / b; // c":               "x = a / b; \n",
+		"s = `a ${`b ${c}`} d` /* e */": "s = `a ${`b ${c}`} d`  ",
+	} {
+		if got := jsCode(src); got != want {
+			t.Errorf("%q: %q, want %q", src, got, want)
+		}
+	}
+}
+
+// answerValues are values of the answers that the guide names (quoted or as plain words), by the tool that gives them:
+// each must be a string the site's js/analysis code gives, not only a word in a comment.
+var answerValues = []string{
+	"fits", "not-checked", "slide-share", "share-of-highest-force", "at the limit", "brake", // unused_grip
+	"none", "held", "released", "unclear", // shifts
+}
+
+func TestTheGuidesValuesAreTheSites(t *testing.T) {
+	code, texts := analysisCode(t), guideTexts(t)
+	all := strings.Join(slices.Collect(maps.Values(texts)), "\n")
+	for _, v := range answerValues {
+		if !strings.Contains(code, "'"+v+"'") && !strings.Contains(code, `"`+v+`"`) {
+			t.Errorf("%q is no string of the code of the site's js/analysis", v)
+		}
+		if !regexp.MustCompile(`\b` + regexp.QuoteMeta(v) + `\b`).MatchString(all) {
+			t.Errorf("the guide does not name %q", v)
+		}
+	}
+}
+
+// constantsJS reads the site's own constants of the numbers the guide names.
+const constantsJS = `
+import * as shifts from '../js/analysis/shifts.js';
+import * as grip from '../js/analysis/grip.js';
+export const constants = () => ({ shifts: { ...shifts }, grip: { ...grip } });
+`
+
+// The numbers the guide names are the site's: each phrase is made from the site's exported constant.
+func TestTheGuidesNumbersAreTheSites(t *testing.T) {
+	e, err := jsengine.New(layered{fstest.MapFS{"test/constants.js": {Data: []byte(constantsJS)}}, siteFiles()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err := e.Load("c", "test/constants.js"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.Call(context.Background(), "c", "constants")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct{ Shifts, Grip map[string]json.RawMessage }
+	if err := json.Unmarshal(r, &c); err != nil {
+		t.Fatal(err)
+	}
+	num := func(m map[string]json.RawMessage, name string, scale float64) any {
+		var v float64
+		if err := json.Unmarshal(m[name], &v); err != nil {
+			t.Fatalf("%s: %v (%s)", name, err, m[name])
+		}
+		return math.Round(v*scale*1e6) / 1e6
+	}
+	s := func(name string) any { return num(c.Shifts, name, 1) }
+	sPct := func(name string) any { return num(c.Shifts, name, 100) }
+	g := func(name string) any { return num(c.Grip, name, 1) }
+	gPct := func(name string) any { return num(c.Grip, name, 100) }
+	two := func(name string) any { return fmt.Sprintf("%.2f", g(name)) }
+	texts := guideTexts(t)
+	for _, p := range []struct {
+		topic, format string
+		values        []any
+	}{
+		{"workflow", "(%v %% or less)", []any{s("EARLY_PCT")}},
+		{"workflow", "(%v %% or more)", []any{s("LATE_PCT")}},
+		{"workflow", "move by %v s", []any{s("MOVE_S")}},
+		{"workflow", "`slow`: under %v km/h", []any{s("NEED_KMH")}},
+		{"workflow", "changed by under %v points", []any{sPct("NO_EFFECT")}},
+		{"grip", "%v s or more above %v km/h, the throttle under %v %%", []any{g("PLACE_S"), g("PLACE_KMH"), gPct("PLACE_THROTTLE")}},
+		{"grip", "under %v (%v with gravel tyres", []any{two("PLACE_SLIDE"), two("PLACE_SLIDE_GRAVEL")}},
+		{"grip", "under %v %% of that axle's highest", []any{gPct("OWN_UNDER")}},
+		{"grip", "at its limit for %v s or more", []any{g("GATE_S")}},
+		{"grip", "%v to %v fits", []any{g("FITS_FROM"), g("FITS_TO")}},
+		{"grip", "slip angles of %v to %v degrees", []any{g("CHECK_FROM_DEG"), g("CHECK_TO_DEG")}},
+		{"grip", "no axle had %v s at such angles", []any{g("CHECK_LEAST_S")}},
+		{"grip", "%v s or more at its limit", []any{g("LIMIT_S")}},
+		{"grip", "in steps of %v", []any{g("USED_STEP")}},
+		{"grip", "over %v %% apart", []any{g("HALVES_APART_PCT")}},
+		{"grip", "under %v s at the limit", []any{g("HALF_LEAST_S")}},
+		{"grip", "spread is %v %% or more", []any{g("SPREAD_MOST_PCT")}},
+	} {
+		phrase := fmt.Sprintf(p.format, p.values...)
+		if !strings.Contains(texts[p.topic], phrase) {
+			t.Errorf("%s does not say %q, as the site's constants give it", p.topic, phrase)
 		}
 	}
 }

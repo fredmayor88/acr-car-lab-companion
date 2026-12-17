@@ -234,6 +234,14 @@ func (a *Analysis) readSave(size int64) (b []byte, ok bool) {
 	return b, true
 }
 
+// ranOutInLog tells whether a line the site logged says the engine ran out of memory: "out of memory" anywhere in it,
+// or a first line that ends in " failed: null". The site logs "<tool> failed: <the error's message, or the error>", and
+// QuickJS throws null when it cannot even make the error object.
+func ranOutInLog(text string) bool {
+	first, _, _ := strings.Cut(text, "\n")
+	return strings.Contains(text, "out of memory") || strings.HasSuffix(first, " failed: null")
+}
+
 // hostLog: host.log(text) writes a line to the log, without any path, and at most maxLogText bytes of it.
 func (a *Analysis) hostLog(args []json.RawMessage) (any, error) {
 	var text string
@@ -247,9 +255,7 @@ func (a *Analysis) hostLog(args []json.RawMessage) (any, error) {
 		}
 		text = text[:cut] + " [cut]"
 	}
-	// the site logs "<tool> failed: <the error's message, or the error>": QuickJS throws null when it cannot even make
-	// the error object, so a null there is the memory running out as much as "out of memory" is
-	if first, _, _ := strings.Cut(text, "\n"); strings.Contains(text, "out of memory") || strings.HasSuffix(first, " failed: null") {
+	if ranOutInLog(text) {
 		a.outOfMemory.Store(true)
 	}
 	a.logf("analysis: %s", mcp.CutPaths(text))
