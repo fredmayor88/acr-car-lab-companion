@@ -23,19 +23,19 @@ These are not given: they could not be checked, or they are not worked out. The 
 
 ## Given, but an approximation
 
-- `suspension.floorClearance` is the floor's height over the ground. It is worked out from the body's position over the four places where the tyres touch the road. The ground between the wheels is not recorded. So a value below 0 can mean a rut, a bank or a bump between the wheels, and is no proof that the floor touched the ground. It also comes out below 0 in hard braking and heavy landings, with nothing recorded touching.
+- `suspension.floorClearance` is the floor's height per axle and side, over the straight line between the places where that axle's two tyres touch the road. The ground between the wheels is not recorded. Where it lies under that line (a hole, a ditch), the floor has more room than the value says; where it lies above it (a ridge, a rock), it has less. So a value below 0 does not prove that the floor touched the ground, and a value above 0 does not prove that it was clear. It also comes out below 0 in hard braking and heavy landings, with nothing recorded touching.
 
 ## Shifts and the limiter
 
 - The limiter is the car data's red line. With the clutch closed and no gear change, the recorded revs stop within 1 % over it; they pass it only after a downshift, while the clutch closes. `events` lists no limiter hits. `shifts` says which upshifts came right at the limiter and which downshifts took the revs over it.
-- What an early or late shift cost in seconds is not given. The judgement compares only the push just before and just after the shift.
+- What an early or late shift cost in seconds is not known. The judgement compares only the push just before and just after the shift.
 - No ideal shift revs are given as a number. `shifts` only names the pairs of gears where the gear below pushes harder right up to the limiter.
 - A shift that is not judged may have been early, late or right: the records do not tell which.
 
 ## The game's model
 
 - How the game turns its tyre data into a force: not read from the game's program.
-- The rule by which the game moves the limit slip angle: not known. So unused grip on wet and snowy roads is not known yet.
+- The rule by which the game moves the limit slip angle: not known. So the slide share and grip used in percent are not known on wet and snowy roads; unused grip there uses the run's own highest force (topic `grip`).
 - Which surface each of the tyre data's surface entries stands for: not known.
 - How the game's differential shares the engine's force between the wheels: not in the model.
 - Never checked in the running game: the dampers, the static camber, the anti-roll bars in motion, and the bump stop's force between 70 % and 85 % of its length.

@@ -4,7 +4,7 @@
 
 - `list_runs`, then `run_overview` of the run the player means. Use the file name exactly as `list_runs` gives it.
 - The first question about a run, and the first that needs the model or a second run, can each take 10 to 20 seconds. Later questions on the same run are quick. The last two runs are kept.
-- An answer "Still calculating" asks for the same call again with the same arguments.
+- "Still calculating" asks for the same call again, with the same arguments.
 - Run files over 200 MB (about 20 minutes of driving) are not read. A question that needs more memory than the app gives is refused; questions about one run at a time still work.
 
 ## Ask the player first
@@ -12,7 +12,7 @@
 - The road: dry, wet or snowy. `unused_grip`, the grip values and `shifts` take it as `road`; the game does not record it.
 - The tyres, for `unused_grip` and the grip values. The tyre id FullSnow is "Snow" in the game ("Snow (Studs)" on the site), and TarmacSnow is "Tarmac Snow". Both have studs: when the player says "snow tyres" or "studs", ask which of the two.
 - For `compare_runs` with a grip value: whether both runs had the same road and tyres. One road and one tyre count for both runs.
-- For `shifts`: the ground (tarmac or gravel) is taken from the setup's surface. When the stage's surface may differ from the setup's, ask.
+- For `shifts`: the ground (tarmac or gravel) is taken from the stage named in the run, else from the setup's surface. If the player says the ground was different, the upshift judgements do not count: no argument changes the ground.
 - Whether something unusual in the run was on purpose: a slide, a spin, an early shift, a stop.
 
 ## The car and the setup
@@ -23,7 +23,7 @@
 
 ## Measure
 
-- `list_measurements` without arguments gives only the ids, by group. With `group` or `search` it gives each value's unit, sign, meaning and what it needs. Read a value's meaning before you use it.
+- With `group` or `search`, `list_measurements` gives each value's unit, sign, meaning and what it needs. Read a value's meaning before you use it.
 - A link is the correlation of two values, from -1 to 1. Two values can move together without one causing the other.
 
 ## Two runs
@@ -34,7 +34,7 @@
 ## Shifting too early or too late
 
 - Ask for the road first, then call `shifts` with `road`. Upshifts are judged only on a dry road, on ground known to be tarmac.
-- Read the summary per pair of gears first: `judged` says how many of its upshifts are judged, then how many were early, late, right at the limiter or with no clear difference. Then read the single shifts.
+- Read the summary per pair of gears first (`judged`: how many of its upshifts are judged; then early, late, right at the limiter, no clear difference), then the single shifts.
 - Early and late compare the push of the driven wheels just after the shift with the push just before. Early: the next gear pushed clearly less (95 % or less). Late: it pushed clearly more (105 % or more).
 - A shift that is not judged is not known. `notJudged` names the reason, and `reasons` explains it. It does not mean that the shift was right.
 - Common reasons: `throttle`, `wheelspin`, `limiter` (the limiter cut the push), `nearLimiter` (the revs would have reached it during the shift), `unsteady` (the result changes when the times move by 0.05 s), `loose` and `surface` (the road not given as dry, or the ground not known).
