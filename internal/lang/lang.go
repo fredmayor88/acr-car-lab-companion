@@ -92,6 +92,7 @@ type Texts struct {
 	HowToGood              string
 	HowToGood1             string
 	HowToGood2             string
+	HowToGoodSave          string
 	HowToGood3             string
 	HowToGood4             string
 }

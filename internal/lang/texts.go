@@ -74,6 +74,7 @@ var English = Texts{
 	HowToGood:              "Good to know",
 	HowToGood1:             "The AI program reads only runs you saved.",
 	HowToGood2:             "What it reads goes to the company behind the AI program.",
+	HowToGoodSave:          "It can save a setup into the game when you ask it to. The game must be closed. The companion keeps a backup first.",
 	HowToGood3:             "If you move the companion to another folder, do step 2 again.",
 	HowToGood4:             "Close the AI program before you replace the companion with a new version.",
 }
@@ -151,6 +152,7 @@ var spanish = Texts{
 	HowToGood:              "Conviene saber",
 	HowToGood1:             "El programa de IA solo lee las pasadas que guardaste.",
 	HowToGood2:             "Lo que lee llega a la empresa que está detrás del programa de IA.",
+	HowToGoodSave:          "Puede guardar una configuración en el juego cuando se lo pidas. El juego debe estar cerrado. El programa guarda antes una copia de seguridad.",
 	HowToGood3:             "Si mueves el programa a otra carpeta, repite el paso 2.",
 	HowToGood4:             "Cierra el programa de IA antes de sustituir el programa por una versión nueva.",
 }
@@ -228,6 +230,7 @@ var japanese = Texts{
 	HowToGood:              "知っておくこと",
 	HowToGood1:             "AIプログラムが読めるのは、保存した走行だけです。",
 	HowToGood2:             "読み取った内容は、AIプログラムの提供元の会社に送られます。",
+	HowToGoodSave:          "頼めば、AIプログラムはセットアップをゲームに保存できます。ゲームは閉じておく必要があります。プログラムは保存の前にバックアップを残します。",
 	HowToGood3:             "プログラムを別のフォルダーに移動したら、手順2をやり直してください。",
 	HowToGood4:             "プログラムを新しいバージョンに置き換える前に、AIプログラムを終了してください。",
 }
@@ -306,6 +309,7 @@ var french = Texts{
 	HowToGood:              "Bon à savoir",
 	HowToGood1:             "Le programme d'IA lit uniquement les passages que vous avez enregistrés.",
 	HowToGood2:             "Ce qu'il lit est envoyé à l'entreprise derrière le programme d'IA.",
+	HowToGoodSave:          "Il peut enregistrer une configuration dans le jeu quand vous le lui demandez. Le jeu doit être fermé. Le programme garde d'abord une copie de sauvegarde.",
 	HowToGood3:             "Si vous déplacez le programme dans un autre dossier, refaites l'étape 2.",
 	HowToGood4:             "Fermez le programme d'IA avant de remplacer le programme par une nouvelle version.",
 }
@@ -383,6 +387,7 @@ var german = Texts{
 	HowToGood:              "Gut zu wissen",
 	HowToGood1:             "Das KI-Programm liest nur Fahrten, die du gespeichert hast.",
 	HowToGood2:             "Was es liest, geht an das Unternehmen hinter dem KI-Programm.",
+	HowToGoodSave:          "Es kann ein Setup ins Spiel speichern, wenn du es darum bittest. Das Spiel muss geschlossen sein. Das Programm legt vorher eine Sicherung an.",
 	HowToGood3:             "Wenn du das Programm in einen anderen Ordner verschiebst, wiederhole Schritt 2.",
 	HowToGood4:             "Schließe das KI-Programm, bevor du das Programm durch eine neue Version ersetzt.",
 }
@@ -460,6 +465,7 @@ var italian = Texts{
 	HowToGood:              "Da sapere",
 	HowToGood1:             "Il programma di IA legge solo i passaggi che hai salvato.",
 	HowToGood2:             "Ciò che legge arriva all'azienda che sta dietro al programma di IA.",
+	HowToGoodSave:          "Può salvare un assetto nel gioco quando glielo chiedi. Il gioco deve essere chiuso. Prima il programma fa una copia di sicurezza.",
 	HowToGood3:             "Se sposti il programma in un'altra cartella, ripeti il punto 2.",
 	HowToGood4:             "Chiudi il programma di IA prima di sostituire il programma con una nuova versione.",
 }
@@ -537,6 +543,7 @@ var chinese = Texts{
 	HowToGood:              "须知",
 	HowToGood1:             "AI 程序只会读取你保存的行驶。",
 	HowToGood2:             "它读取的内容会发送给 AI 程序背后的公司。",
+	HowToGoodSave:          "你要求时，它可以把调校保存到游戏中。游戏必须处于关闭状态。本程序会先保留一份备份。",
 	HowToGood3:             "如果把本程序移到其他文件夹，请重做第 2 步。",
 	HowToGood4:             "把本程序替换为新版本之前，请先关闭 AI 程序。",
 }

@@ -13,9 +13,9 @@ import (
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/mcp"
 )
 
-// designTools are the tools the MCP server is to have: the guide and the eleven of the site's analysis.
+// designTools are the tools the MCP server is to have: the guide and the twelve of the site's analysis.
 var designTools = []string{"guide", "list_runs", "run_overview", "list_measurements", "measure", "series", "corners", "events",
-	"shifts", "unused_grip", "compare_runs", "setup"}
+	"shifts", "unused_grip", "compare_runs", "setup", "save_setup"}
 
 // forbidden are words the guide never uses: advice ("should", "soften", ...), "drive" for a run, "time lost", a path,
 // personal information, other products.
@@ -62,7 +62,8 @@ func TestTheInstructionsFirst512CharactersStandAlone(t *testing.T) {
 	if !strings.HasSuffix(first, ".") || strings.Contains(first, "\n") {
 		t.Fatalf("the first paragraph is not whole sentences: %q", first)
 	}
-	for _, part := range []string{"Assetto Corsa Rally", "saved runs", "only reads", "`guide`", "`list_runs`", "`unused_grip`",
+	// the one tool that writes, and when
+	for _, part := range []string{"Assetto Corsa Rally", "saved runs", "Only `save_setup` writes", "only when the player asked", "`guide`", "`list_runs`", "`unused_grip`",
 		"ask the player", "road", "tyres", "records neither", "measured", "your own opinion", `"Not known" is an answer`, "reason"} {
 		if !strings.Contains(first, part) {
 			t.Errorf("the first paragraph lacks %q", part)

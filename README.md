@@ -19,10 +19,10 @@ A small Windows program for [ACR Setup Studio](https://acr-setup-studio.fredmayo
 ## What it does not do
 
 - It does not load a setup into a running game. Close the game, save, then start the game.
-- When you save from the page, it does not read the setups inside the file. The page prepares the file. The program only checks that the new file is a setups save and is not larger than 16 MB (a real one is well under 1 MB). Then it replaces the old file. With MCP on, it reads your setups when an AI program asks about them.
+- When you save from the page, it does not read the setups inside the file. The page prepares the file. The program only checks that the new file is a setups save and is not larger than 16 MB (a real one is well under 1 MB). Then it replaces the old file. With MCP on, it reads your setups when an AI program asks about them. When the AI program saves a setup, the program builds the new file itself, with the page's own code, and writes it with the same checks and the same backup.
 - It does not update itself or send any data.
 - It does not start with Windows unless you check **Start with Windows** in its menu. Then it adds one value under your user's `Run` key in the registry (`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`). When you uncheck **Start with Windows**, it removes that value. Both ways it also removes the mark Windows keeps for the program when you turn it off in the Startup apps list.
-- It does not touch any other file of the game. During a write, it puts a temporary file `.companion-*.tmp` next to the save, then renames it over the save.
+- It does not touch any other file of the game. During a write, it puts a temporary file `.companion-*.tmp` next to the save, then renames it over the save. During the write it also holds a lock file `.companion-save.lock` there, so that the tray app and an AI program never write at the same moment. Windows deletes it when the write ends.
 - It does not delete old backups.
 
 ## What the app reads while the game is open
@@ -52,7 +52,7 @@ For Claude Desktop:
 How it works:
 
 - The AI program starts the companion's exe itself, with `--mcp`. This also works when the companion is not open. It opens no port and no window.
-- It reads the runs in your runs folder, and your own setups in the game's save file when you ask about a setup. It changes nothing.
+- It reads the runs in your runs folder, and your own setups in the game's save file when you ask about a setup. It writes only when you ask the AI program to save a setup: then it adds the setup to the game's save file, with the game closed, and keeps a backup first.
 - It does not read a run larger than 200 MB (about 20 minutes of driving).
 - The numbers come from the same calculations as the web page. They are made on your PC.
 - The first question about a run takes longer, because the run is calculated first. Later questions are fast.
@@ -134,7 +134,7 @@ Click the icon to see:
 - **Game: running**, **Game: closed** or **Game: unknown** (not clickable)
 - **Driving kept: 25 minutes…**: opens a small window where you set how many minutes of driving the program keeps, from 15 to 60
 - **Start with Windows**: when checked, the program starts when you sign in to Windows. If you move the exe or replace it with a newer one under another name, check **Start with Windows** again. If you turn the program off in the Startup apps list of Windows, the line shows unchecked.
-- **Enable MCP**: a checkbox, saved in the settings file (`mcp`); unchecked by default. When it is checked, an AI program can ask about your saved runs (see "Use it with an AI program" above).
+- **Enable MCP**: a checkbox, saved in the settings file (`mcp`); unchecked by default. When it is checked, an AI program can ask about your saved runs, and save a setup when you ask it to (see "Use it with an AI program" above).
 - **How to connect the MCP**: writes short instructions to `How to connect the MCP.txt` in the program's folder (next to the settings file) and opens it in your text editor, so you can copy the lines. It is rewritten each time, in the language of the menu.
 - **Language**: opens the list of languages (see "Languages" below)
 - **Open ACR Setup Studio**: opens the site in your browser

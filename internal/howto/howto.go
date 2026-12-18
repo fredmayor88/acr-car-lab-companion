@@ -81,6 +81,7 @@ func Text(t lang.Texts, exe string) string {
 	line(t.HowToGood)
 	line(t.HowToGood1)
 	line(t.HowToGood2)
+	line(t.HowToGoodSave)
 	line(t.HowToGood3)
 	line(t.HowToGood4)
 	return b.String()

@@ -58,6 +58,7 @@ Any program that can start a local MCP server (STDIO) works, with the same comma
 Good to know
 The AI program reads only runs you saved.
 What it reads goes to the company behind the AI program.
+It can save a setup into the game when you ask it to. The game must be closed. The companion keeps a backup first.
 If you move the companion to another folder, do step 2 again.
 Close the AI program before you replace the companion with a new version.
 `
