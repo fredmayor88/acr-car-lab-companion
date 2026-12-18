@@ -269,13 +269,16 @@ func TestTheSiteToolsLoadInQuickJS(t *testing.T) {
 	var names []string
 	for _, x := range tools {
 		names = append(names, x.Name)
+		if x.Writes != (x.Name == "save_setup") { // only save_setup writes
+			t.Errorf("%s: Writes %v", x.Name, x.Writes)
+		}
 	}
 	want := []string{"list_runs", "run_overview", "list_measurements", "measure", "series", "corners", "events", "shifts",
-		"unused_grip", "compare_runs", "setup"}
+		"unused_grip", "compare_runs", "setup", "save_setup"}
 	slices.Sort(names)
 	slices.Sort(want)
 	if !slices.Equal(names, want) {
 		t.Errorf("tools: %v", names)
 	}
-	t.Logf("the first load of tools.js and its 43 modules, with the tools' list: %s", took)
+	t.Logf("the first load of tools.js and its 44 modules, with the tools' list: %s", took)
 }

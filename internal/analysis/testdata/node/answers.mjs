@@ -6,7 +6,7 @@
 // It writes two made-up runs into the runs folder (the site's own testlib/analysisRun.js: madeRun at 100 records a
 // second, and a copy with 1 s cut out, 1 minute later), with set file times, then asks every tool with a host made the
 // way the app makes its own (internal/analysis/host.go): the runs newest first, their size and time in ms; every car's
-// data; no save file. It prints { questions: [{ tool, args }], answers: [text] } as JSON.
+// data; no save file and no writeSave. It prints { questions: [{ tool, args }], answers: [text] } as JSON.
 import { readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -65,6 +65,8 @@ const questions = [
   { tool: 'compare_runs', args: { run, other, values: ['suspension.wheelTravel'], points: 10 } },
   { tool: 'setup', args: { run } },
   { tool: 'setup', args: { car: 'lancia-stratos', setup: 'Tarmac · Balanced', against: 'Gravel · Balanced' } },
+  // no host.writeSave, as the app without a save folder: refused with cannot-save in both
+  { tool: 'save_setup', args: { car: 'lancia-stratos', name: 'Mine', stage: 'Munster', surface: 'Tarmac', from: 'Tarmac · Balanced' } },
 ];
 const answers = questions.map(q => answer(q.tool, JSON.stringify(q.args), host));
 if (logs.length) process.stderr.write(`the analysis logged:\n${logs.join('\n')}\n`);

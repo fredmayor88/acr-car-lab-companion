@@ -97,12 +97,9 @@ var answerWords = []string{
 	"radiusFromTyresFor", "same", "tyresNote", "optionsBy", "dependsOn", "notLegal", // setup
 	"touches", "hitTouches", "hardestAt", "hits", "speedChangeKmh", "speedBeforeKmh", "impulse", "meanForce", "duration", "peakForce",
 	"pushedFrom", "angle", "up", "word", "severalPushes", "largestPushUp", // hits
+	"stages", "saved", "replaced", "place", "backup", "changed", "wheelsDiffered", "left", "right", "notFromTheSetup", "key", "inFrom",
+	"note", // save_setup, and setup with a car alone
 }
-
-// comingWithSaveSetup are the tool save_setup and its arguments, as the site's tool takes them. The guide names them
-// before the submodule site/ has the tool: they count as known only while the embedded site has no save_setup. Once it
-// has one, the test fails until this list is removed, so that the words are checked against the site's own TOOLS.
-var comingWithSaveSetup = []string{"save_setup", "car", "name", "stage", "surface", "from", "fromOwn", "changes", "replace"}
 
 // TestEveryWordInBackticksIsTheSites: every word the guide writes in backticks is one of the embedded site's tools or
 // its arguments, the guide tool or its topic, a topic, or an answer's field that the site's analysis writes. Every
@@ -130,11 +127,6 @@ func TestEveryWordInBackticksIsTheSites(t *testing.T) {
 		}
 	}
 	known = append(known, toolNames...)
-	if slices.Contains(toolNames, "save_setup") {
-		t.Error("the embedded site has save_setup now: remove comingWithSaveSetup")
-	} else {
-		known = append(known, comingWithSaveSetup...)
-	}
 
 	// the answer words are the analysis' own, in its code (not only in a comment)
 	code := analysisCode(t)

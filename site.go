@@ -7,7 +7,7 @@ import (
 
 // siteEmbed holds the site's files that the run analysis reads, from the submodule site/ (a clone needs
 // `git submodule update --init`): the JavaScript modules that js/analysis/tools.js imports (its static import closure,
-// 43 modules), the cars' data in setups-data, and their engine and gearing data in data/ (served by the analysis's host
+// 44 modules), the cars' data in setups-data, and their engine and gearing data in data/ (served by the analysis's host
 // functions cars and carData). Nothing else of the site's page code. site_test.go checks that the modules are exactly
 // what tools.js imports.
 //

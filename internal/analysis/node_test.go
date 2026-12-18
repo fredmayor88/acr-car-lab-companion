@@ -70,7 +70,7 @@ func TestTheSiteToolsAnswerAsInNode(t *testing.T) {
 			text, isError = w.call(q.Tool, string(q.Args))
 		}
 		t.Logf("%s: %s", q.Tool, time.Since(began).Round(time.Millisecond))
-		if isError || text != n.Answers[i] {
+		if isError != strings.HasPrefix(n.Answers[i], `{"error":`) || text != n.Answers[i] {
 			t.Errorf("%s %s: isError %v\n   app: %.600s\n  node: %.600s", q.Tool, q.Args, isError, text, n.Answers[i])
 		}
 		tools[q.Tool] = true

@@ -358,7 +358,15 @@ func TestMCPProcess(t *testing.T) {
 				text, isError = c.call(q.Tool, string(q.Args))
 			}
 			t.Logf("%s: %s", q.Tool, time.Since(began).Round(time.Millisecond))
-			if isError || text != n.Answers[i] {
+			if q.Tool == "save_setup" {
+				// Node's host has no writeSave; this process has a save folder, without a save file in it
+				if _, err := os.Stat(places.saveFile); !isError || !errors.Is(err, fs.ErrNotExist) ||
+					!strings.HasPrefix(text, `{"error":"no-save",`) {
+					t.Errorf("save_setup without a save file: isError %v, %s (%v)", isError, text, err)
+				}
+				continue
+			}
+			if isError != strings.HasPrefix(n.Answers[i], `{"error":`) || text != n.Answers[i] {
 				t.Errorf("%s %s: isError %v\n   app: %.600s\n  node: %.600s", q.Tool, q.Args, isError, text, n.Answers[i])
 			}
 		}
