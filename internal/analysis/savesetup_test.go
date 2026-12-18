@@ -85,6 +85,7 @@ type saveEntry struct {
 	Track   string         `json:"track"`
 	Surface string         `json:"surface,omitempty"`
 	Values  map[string]any `json:"values,omitempty"`
+	Drop    []string       `json:"drop,omitempty"`
 }
 
 // saveOf is a made-up save file with the entries' setups.
@@ -428,6 +429,41 @@ func TestSaveSetupOfTheSiteEndToEnd(t *testing.T) {
 		len([]rune(text)), mostCharacters(t))
 	if n := len([]rune(text)); n > mostCharacters(t) {
 		t.Errorf("(i) the answer has %d characters, more than %d", n, mostCharacters(t))
+	}
+
+	// (j) an own setup that lacks a setting, which the Setups page would fill in when it reads it: refused unless sent
+	lacking := saveOf(t, data,
+		saveEntry{Slug: stratos, Name: "First", From: from, Track: stage},
+		saveEntry{Slug: stratos, Name: "Lacking", From: from, Track: stage,
+			Drop: []string{"Suspensions.FrontLeft.SpringStiffness", "Suspensions.FrontRight.SpringStiffness"}})
+	if err := os.WriteFile(w.save, lacking, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := nBackups()
+	lackingArgs := func(more string) string {
+		return fmt.Sprintf(`{"car":%q,"name":"E2E Fill","stage":%q,"surface":%q,"from":"Lacking"%s}`, stratos, stage, surface, more)
+	}
+	var r refused
+	w.callJSON("save_setup", lackingArgs(""), true, &r)
+	if r.Error != "not-legal" || !strings.Contains(r.Message, "Suspensions.Front.SpringStiffness = null") {
+		t.Errorf("(j) the setting the setup lacks, not sent: %+v", r)
+	}
+	unchanged("(j) not sent", lacking, before)
+	var j struct {
+		savedAnswer
+		Changed []struct {
+			ID   string
+			From any
+			To   any
+		}
+	}
+	w.callJSON("save_setup", lackingArgs(`,"changes":{"Suspensions.Front.SpringStiffness":65000}`), false, &j)
+	if j.Saved.Place.N != 3 || len(j.Changed) != 1 || j.Changed[0].ID != "Suspensions.Front.SpringStiffness" || j.Changed[0].From != nil ||
+		j.Changed[0].To != float64(65000) {
+		t.Errorf("(j) sent: %+v, changed %+v", j.Saved, j.Changed)
+	}
+	if got := namesOf(setupsIn(t, disk()), stratosData.SaveID); !slices.Equal(got, []string{"First", "Lacking", "E2E Fill"}) {
+		t.Errorf("(j) the Stratos's setups: %v", got)
 	}
 
 	noPrivateText(t, w.logs.all(), filepath.Dir(w.save))
