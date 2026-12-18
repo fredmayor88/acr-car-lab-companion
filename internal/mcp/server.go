@@ -127,6 +127,12 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 		}
 	}
 	s := &server{ctx: ctx, logf: logf, enabled: o.Enabled, menuName: o.MenuName, wait: o.Wait}
+	s.writes = map[string]bool{}
+	for _, t := range tools {
+		if t.Writes {
+			s.writes[t.Name] = true
+		}
+	}
 	if s.wait <= 0 {
 		s.wait = defaultWait
 	}
@@ -151,6 +157,8 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 	workCtx, stopWork := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopWork()
 	s.works = newWorkKeeper(workCtx, o.Analysis.Answer, s.calculated)
+	s.works.enabled = s.enabled
+	s.works.writes = func(tool string) bool { return s.writes[tool] }
 
 	w := &lockedWriter{w: out}
 	pr, pw := io.Pipe()
@@ -176,6 +184,7 @@ type server struct {
 	menuName func() string // may be nil
 	wait     time.Duration
 	works    *works
+	writes   map[string]bool // the tools that write; read only after Serve made it
 }
 
 // offText is the off text with the menu line's name now.
@@ -193,7 +202,7 @@ func (s *server) call(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallT
 	if len(bytes.TrimSpace(args)) == 0 {
 		args = json.RawMessage("{}")
 	}
-	what := tool + runNames(args)
+	what := s.logName(tool, args)
 	if !s.enabled() {
 		s.logf("call %s took %s: off", what, since(began))
 		return text(s.offText(), true), nil
@@ -245,7 +254,7 @@ func (s *server) call(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallT
 
 // calculated logs the end of a calculation, with a Go error's details.
 func (s *server) calculated(tool string, args json.RawMessage, took time.Duration, r result) {
-	what := tool + runNames(args)
+	what := s.logName(tool, args)
 	switch {
 	case r.err != nil:
 		s.logf("calculation %s took %s: failed: %s", what, took.Round(time.Millisecond), logText(r.err))
@@ -571,3 +580,12 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 type nopCloser struct{ io.Writer }
 
 func (nopCloser) Close() error { return nil }
+
+// logName is the tool with the run files among its arguments, for the log; a tool that writes without any argument:
+// its arguments are the player's (a setup's name can end in ".acrdrive" too).
+func (s *server) logName(tool string, args json.RawMessage) string {
+	if s.writes[tool] {
+		return tool
+	}
+	return tool + runNames(args)
+}

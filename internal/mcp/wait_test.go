@@ -462,3 +462,132 @@ func (ws *works) get(ctx context.Context, timeout <-chan time.Time, tool string,
 	}
 	return ws.take(w), true
 }
+
+// wantedGate is a gate that keeps the Wanted check of each calculation it starts, by key.
+type wantedGate struct {
+	*gate
+	mu     sync.Mutex
+	wanted map[string]func() bool
+}
+
+func newWantedGate(t *testing.T) *wantedGate {
+	return &wantedGate{gate: newGate(t), wanted: map[string]func() bool{}}
+}
+
+func (g *wantedGate) run(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+	g.mu.Lock()
+	g.wanted[tool+" "+string(args)] = Wanted(ctx)
+	g.mu.Unlock()
+	return g.gate.run(ctx, tool, args)
+}
+
+func (g *wantedGate) of(t *testing.T, key string) func() bool {
+	t.Helper()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	f := g.wanted[key]
+	if f == nil {
+		t.Fatalf("no Wanted check for %s", key)
+	}
+	return f
+}
+
+// soon waits until f gives want.
+func soon(t *testing.T, what string, f func() bool, want bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for f() != want {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: still %v", what, !want)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// A calculation is wanted while a call waits for it and the MCP is on: not after its only call was cancelled, nor after
+// it was answered "Still calculating" until a repeat joins it.
+func TestWantedWhileACallWaitsAndTheMCPIsOn(t *testing.T) {
+	g := newWantedGate(t)
+	ws := newWorks(t, g.run)
+	var on atomic.Bool
+	on.Store(true)
+	ws.enabled = on.Load
+
+	if Wanted(context.Background()) != nil {
+		t.Fatal("a context without a calculation has a Wanted check")
+	}
+
+	// a call that waits, then is cancelled
+	ctx, cancel := context.WithCancel(context.Background())
+	go ws.get(ctx, never, "save_setup", json.RawMessage(`{"n":1}`))
+	key := g.waitStarted(t)
+	wanted := g.of(t, key)
+	ws.waitWaiting(t, 1)
+	if !wanted() {
+		t.Fatal("not wanted while its call waits")
+	}
+	on.Store(false)
+	if wanted() {
+		t.Fatal("wanted while the MCP is off")
+	}
+	on.Store(true)
+	cancel()
+	soon(t, "after the cancel", wanted, false)
+	g.finish(t, key, `{"saved":1}`)
+	ws.waitEnded(t, 1)
+
+	// "Still calculating", then a repeat that joins
+	args := json.RawMessage(`{"n":2}`)
+	if _, ready := ws.get(context.Background(), expired(), "save_setup", args); ready {
+		t.Fatal("ready at once")
+	}
+	key = g.waitStarted(t)
+	wanted = g.of(t, key)
+	if wanted() {
+		t.Fatal("wanted after the call was answered Still calculating")
+	}
+	got := make(chan result, 1)
+	go func() { r, _ := ws.get(context.Background(), never, "save_setup", args); got <- r }()
+	soon(t, "after a repeat joined", wanted, true)
+	g.finish(t, key, `{"saved":2}`)
+	if r := <-got; string(r.answer) != `{"saved":2}` {
+		t.Fatalf("the repeat got %s", r.answer)
+	}
+}
+
+// A write that went through drops the results kept for other calls, which may hold what the write changed; a refused
+// write drops nothing.
+func TestAWriteDropsKeptResults(t *testing.T) {
+	g := newGate(t)
+	ws := newWorks(t, g.run)
+	ws.writes = func(tool string) bool { return tool == "save_setup" }
+	keep := func(tool, args string) {
+		t.Helper()
+		if _, ready := ws.get(context.Background(), expired(), tool, json.RawMessage(args)); ready {
+			t.Fatal("ready at once")
+		}
+	}
+	keep("setup", `{"car":"x"}`)
+	g.finish(t, g.waitStarted(t), `{"setups":["old"]}`)
+	ws.waitEnded(t, 1)
+	if ws.kept() != 1 {
+		t.Fatalf("%d kept", ws.kept())
+	}
+	// refused: kept stays
+	keep("save_setup", `{"n":1}`)
+	g.finish(t, g.waitStarted(t), `{"error":"name-taken","message":"no"}`)
+	ws.waitEnded(t, 2)
+	if ws.kept() != 2 {
+		t.Fatalf("%d kept after a refused write, want 2", ws.kept())
+	}
+	// written: every other ended result goes; its own is kept for its call
+	keep("save_setup", `{"n":2}`)
+	g.finish(t, g.waitStarted(t), `{"saved":{}}`)
+	ws.waitEnded(t, 3)
+	if ws.kept() != 1 {
+		t.Fatalf("%d kept after a write, want only the write's own", ws.kept())
+	}
+	if r, ready := ws.get(context.Background(), never, "save_setup", json.RawMessage(`{"n":2}`)); !ready || string(r.answer) != `{"saved":{}}` {
+		t.Fatalf("the write's own result: %s %v", r.answer, ready)
+	}
+}

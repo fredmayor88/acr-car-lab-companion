@@ -42,6 +42,11 @@ type works struct {
 	ended func(tool string, args json.RawMessage, took time.Duration, r result) // for the log; may be nil
 	keep  time.Duration
 	max   int
+	// enabled is the MCP's switch, asked by a calculation's Wanted check; nil: on. writes tells a tool that writes:
+	// when one of its calculations ends with an answer that is not a refusal, the results kept for other calls are
+	// dropped, as they may hold what it changed. nil: none writes.
+	enabled func() bool
+	writes  func(tool string) bool
 
 	mu    sync.Mutex
 	all   map[string]*work
@@ -175,9 +180,9 @@ func (ws *works) start(key, tool string, args json.RawMessage) *work {
 	ws.all[key] = w
 	go func() {
 		began := time.Now()
-		r := ws.safeRun(tool, args)
+		r := ws.safeRun(context.WithValue(ws.ctx, wantedKey{}, func() bool { return ws.wanted(w) }), tool, args)
 		took := time.Since(began)
-		ws.finish(w, r)
+		ws.finish(w, tool, r)
 		if ws.ended != nil {
 			ws.ended(tool, args, took, r)
 		}
@@ -188,10 +193,13 @@ func (ws *works) start(key, tool string, args json.RawMessage) *work {
 // finish keeps the result of w for the calls waiting and a promised one, and starts the clock that forgets it. With
 // neither it is forgotten at once: a call whose question was given up on must not answer a later one, which may
 // need newer data (a run saved since).
-func (ws *works) finish(w *work, r result) {
+func (ws *works) finish(w *work, tool string, r result) {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 	w.r = r
+	if ws.writes != nil && ws.writes(tool) && r.err == nil && !isErrorAnswer(r.answer) {
+		ws.dropEndedBut(w)
+	}
 	ws.seq++
 	w.seq = ws.seq
 	ws.endedN++
@@ -215,13 +223,13 @@ func (ws *works) finish(w *work, r result) {
 }
 
 // safeRun runs the calculation; a panic becomes a *panicError.
-func (ws *works) safeRun(tool string, args json.RawMessage) (r result) {
+func (ws *works) safeRun(ctx context.Context, tool string, args json.RawMessage) (r result) {
 	defer func() {
 		if v := recover(); v != nil {
 			r = result{err: &panicError{value: v, stack: debug.Stack()}}
 		}
 	}()
-	answer, err := ws.run(ws.ctx, tool, args)
+	answer, err := ws.run(ctx, tool, args)
 	if err == nil && len(bytes.TrimSpace(answer)) == 0 {
 		err = errors.New("the analysis gave no answer")
 	}
@@ -297,4 +305,33 @@ func normalJSON(args json.RawMessage) json.RawMessage {
 		return args
 	}
 	return bytes.TrimSpace(b.Bytes())
+}
+
+// wantedKey is the key of a calculation's Wanted check in its context.
+type wantedKey struct{}
+
+// Wanted gives the check that a calculation started by the server carries in its context: true while a call waits for
+// its answer and the MCP is on. It is false once its only call was cancelled, or was answered "Still calculating" and no
+// repeated call has joined it yet, and while "Enable MCP" is off: then nobody would be told what it does. A tool that
+// writes asks it at the moment of the write. nil for a context without one (a calculation started without the server).
+func Wanted(ctx context.Context) func() bool {
+	f, _ := ctx.Value(wantedKey{}).(func() bool)
+	return f
+}
+
+// wanted is the Wanted check of w.
+func (ws *works) wanted(w *work) bool {
+	ws.mu.Lock()
+	waited := w.waiters > 0 && !isClosed(w.done)
+	ws.mu.Unlock()
+	return waited && (ws.enabled == nil || ws.enabled())
+}
+
+// dropEndedBut forgets every ended result but w's that no call waits for. ws.mu is held.
+func (ws *works) dropEndedBut(w *work) {
+	for _, o := range ws.all {
+		if o != w && isClosed(o.done) && o.waiters == 0 {
+			ws.drop(o)
+		}
+	}
 }

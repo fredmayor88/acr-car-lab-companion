@@ -142,6 +142,12 @@ func newWorld(t *testing.T, change func(h *Host)) *world {
 // own 40 s).
 func newWorldOf(t *testing.T, files fs.FS, change func(h *Host), wait time.Duration) *world {
 	t.Helper()
+	return newWorldWith(t, files, change, wait, nil)
+}
+
+// newWorldWith is newWorldOf with prepare called on the analysis before it is served (the engine starts then).
+func newWorldWith(t *testing.T, files fs.FS, change func(h *Host), wait time.Duration, prepare func(*Analysis)) *world {
+	t.Helper()
 	w := &world{t: t, logs: newLogs(), served: make(chan error, 1)}
 	base := t.TempDir()
 	w.runsDir.Store(filepath.Join(base, "Runs"))
@@ -159,6 +165,9 @@ func newWorldOf(t *testing.T, files fs.FS, change func(h *Host), wait time.Durat
 		t.Fatal(err)
 	}
 	w.a = a
+	if prepare != nil {
+		prepare(a)
+	}
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	w.in, w.out = inW, bufio.NewReaderSize(outR, 1<<20)
@@ -192,9 +201,21 @@ func (w *world) send(line string) {
 // request sends a request and gives its result (or fails the test on an error response).
 func (w *world) request(method, params string) json.RawMessage {
 	w.t.Helper()
+	return w.response(method, w.sendRequest(method, params))
+}
+
+// sendRequest sends a request and gives its id, without waiting for the answer.
+func (w *world) sendRequest(method, params string) int {
+	w.t.Helper()
 	w.nextID++
-	id := w.nextID
-	w.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":%q,"params":%s}`, id, method, params))
+	w.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":%q,"params":%s}`, w.nextID, method, params))
+	return w.nextID
+}
+
+// response reads the output up to the response to request id, skipping all else, and gives its result (or fails the
+// test on an error response).
+func (w *world) response(method string, id int) json.RawMessage {
+	w.t.Helper()
 	type response struct {
 		ID     *int            `json:"id"`
 		Result json.RawMessage `json:"result"`
@@ -236,7 +257,24 @@ func (w *world) request(method, params string) json.RawMessage {
 // call calls a tool and gives the text of its answer and whether it is an error.
 func (w *world) call(tool, args string) (string, bool) {
 	w.t.Helper()
-	r := w.request("tools/call", fmt.Sprintf(`{"name":%q,"arguments":%s}`, tool, args))
+	return w.answer(tool, w.request("tools/call", fmt.Sprintf(`{"name":%q,"arguments":%s}`, tool, args)))
+}
+
+// sendCall calls a tool without waiting for the answer, and gives the request's id: answerOf gives the answer.
+func (w *world) sendCall(tool, args string) int {
+	w.t.Helper()
+	return w.sendRequest("tools/call", fmt.Sprintf(`{"name":%q,"arguments":%s}`, tool, args))
+}
+
+// answerOf is call's answer to the request sendCall gave id of.
+func (w *world) answerOf(tool string, id int) (string, bool) {
+	w.t.Helper()
+	return w.answer(tool, w.response("tools/call", id))
+}
+
+// answer gives the text of a tool's result and whether it is an error.
+func (w *world) answer(tool string, r json.RawMessage) (string, bool) {
+	w.t.Helper()
 	var res struct {
 		Content []struct{ Text string } `json:"content"`
 		IsError bool                    `json:"isError"`
@@ -508,8 +546,13 @@ func TestNewStartsNoEngineAndToolsIsQuick(t *testing.T) {
 	began := time.Now()
 	tools, err := a.Tools()
 	took := time.Since(began)
-	if err != nil || len(tools) != 13 || tools[0].Name != "list_runs" || tools[0].Description == "" || !json.Valid(tools[0].Input) {
+	if err != nil || len(tools) != 14 || tools[0].Name != "list_runs" || tools[0].Description == "" || !json.Valid(tools[0].Input) {
 		t.Fatalf("Tools: %+v %v", tools, err)
+	}
+	for _, tool := range tools {
+		if tool.Writes != (tool.Name == "write_save") {
+			t.Errorf("%s: Writes %v", tool.Name, tool.Writes)
+		}
 	}
 	t.Logf("Tools() with a new engine took %s", took)
 	began = time.Now()

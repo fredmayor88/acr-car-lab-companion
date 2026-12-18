@@ -448,6 +448,48 @@ func TestReplaceGivesUpWhenAnotherStoreWritesTooLong(t *testing.T) {
 	}
 }
 
+// The check of ReplaceChecked runs while the lock is held, before the file is read: its error comes back as it is, with
+// nothing written and no backup; without an error the write goes on.
+func TestReplaceCheckedRunsTheCheckUnderTheLock(t *testing.T) {
+	s := newStore(t)
+	old := validSave("old")
+	p := writeSave(t, s, old)
+	refused := errors.New("not now")
+	held := false
+	_, _, err := s.ReplaceChecked(validSave("new"), ETag(old), func() error {
+		_, err := os.Stat(filepath.Join(s.SaveDir, LockName))
+		held = err == nil
+		return refused
+	})
+	if err != refused {
+		t.Fatalf("err = %v, want the check's own error", err)
+	}
+	if !held {
+		t.Fatal("the check ran without the lock")
+	}
+	if string(mustRead(t, p)) != string(old) {
+		t.Fatal("save changed")
+	}
+	if _, err := os.Stat(s.BackupDir); !os.IsNotExist(err) {
+		t.Fatal("a backup was written")
+	}
+	if entries, _ := os.ReadDir(s.SaveDir); len(entries) != 1 {
+		t.Fatalf("SaveDir holds %d entries, want exactly the save", len(entries))
+	}
+	// a check that lets it go on
+	called := false
+	if _, _, err := s.ReplaceChecked(validSave("new"), ETag(old), func() error { called = true; return nil }); err != nil || !called {
+		t.Fatalf("err = %v, called %v", err, called)
+	}
+	if string(mustRead(t, p)) != string(validSave("new")) {
+		t.Fatal("the save was not replaced")
+	}
+	// a file that is no save is refused before the check
+	if _, _, err := s.ReplaceChecked([]byte("x"), ETag(old), func() error { t.Error("checked"); return nil }); !errors.Is(err, ErrNotSave) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 // holdSave opens the save as a program that reads it does, and closes it after d.
 func holdSave(t *testing.T, p string, d time.Duration) chan struct{} {
 	t.Helper()

@@ -295,6 +295,20 @@ func TestAToolThatWritesIsNotReadOnly(t *testing.T) {
 	}
 }
 
+// No argument of a tool that writes reaches the log, not even one shaped like a run file's name.
+func TestTheArgumentsOfAToolThatWritesAreNotLogged(t *testing.T) {
+	tools := append(append([]Tool{}, testTools...), Tool{Name: "save_setup", Writes: true})
+	s := start(t, Options{Enabled: on, Analysis: &stand{tools: tools, answer: echo}}, "")
+	call(t, s, "save_setup", `{"name":"Stage.acrdrive","from":"Mine.acrdrive"}`)
+	call(t, s, "measure", `{"run":"Stratos.acrdrive"}`)
+	s.logs.waitFor(t, "call save_setup took", "answered")
+	s.logs.waitFor(t, "calculation save_setup took")
+	s.logs.waitFor(t, "call measure (Stratos.acrdrive)")
+	if all := s.logs.all(); strings.Contains(all, "Stage.acrdrive") || strings.Contains(all, "Mine.acrdrive") {
+		t.Fatalf("an argument of save_setup is in the log:\n%s", all)
+	}
+}
+
 // Off, the tool that writes is refused as every tool, and the analysis is not asked.
 func TestAToolThatWritesIsRefusedWhenOff(t *testing.T) {
 	a := &stand{tools: []Tool{{Name: "save_setup", Writes: true}}, answer: echo}

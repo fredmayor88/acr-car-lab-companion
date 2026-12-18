@@ -97,6 +97,13 @@ var afterCompare func()
 // process: a second writer waits, then finds the file changed. A writer that holds it longer than lockWait makes
 // Replace fail with nothing written.
 func (s *Store) Replace(data []byte, ifMatch string) (etag, backup string, err error) {
+	return s.ReplaceChecked(data, ifMatch, nil)
+}
+
+// ReplaceChecked is Replace with check, called while the lock is held, after the etag matched and before the backup:
+// the last moment before anything is written. An error of check is returned as it is, with nothing written. nil: no
+// check.
+func (s *Store) ReplaceChecked(data []byte, ifMatch string, check func() error) (etag, backup string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := CheckSave(data); err != nil {
@@ -119,6 +126,11 @@ func (s *Store) Replace(data []byte, ifMatch string) (etag, backup string, err e
 	}
 	if afterCompare != nil {
 		afterCompare()
+	}
+	if check != nil {
+		if err := check(); err != nil {
+			return "", "", err
+		}
 	}
 	backup, err = s.writeBackup(current)
 	if err != nil {

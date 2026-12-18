@@ -65,9 +65,15 @@ func base64Arg(args []json.RawMessage, i int) ([]byte, bool) {
 // next is the new save file and was the file it was built from, both base64. The save is replaced by next only when
 // the game is not running, the disk still holds was, and a backup of it is written first (bridge.Store.Replace, which
 // also keeps out a write of the tray app at the same moment). backup is the backup's file name, without a folder.
-// Refusals throw with a code: 'not-a-setups-save', 'game-running', 'changed', 'no-save'; anything else is
-// 'save-failed', whose details go to the log only. Nothing is written when it throws, but for 'save-failed', after
+// Refusals throw with a code: 'not-a-setups-save', 'game-running', 'changed', 'no-save', 'call-ended'; anything else
+// is 'save-failed', whose details go to the log only. Nothing is written when it throws, but for 'save-failed', after
 // which nothing is known to be written.
+//
+// The game check and the question's mcp.Wanted check run at the moment of the write: with the save file's lock held,
+// after the file was compared and just before the backup (bridge.Store.ReplaceChecked). 'call-ended' refuses a write
+// that nobody would be told about: "Enable MCP" is off, or no call waits for the answer any more (it was cancelled, or
+// answered "Still calculating" and not repeated yet). A question without the check (not asked through the server)
+// writes as before.
 func (a *Analysis) hostWriteSave(args []json.RawMessage) (any, error) {
 	refuse := func(code, message, why string) (any, error) {
 		a.logf("analysis: the save file was not written: %s", why)
@@ -88,19 +94,31 @@ func (a *Analysis) hostWriteSave(args []json.RawMessage) (any, error) {
 	failed := func(err error) (any, error) {
 		return refuse("save-failed", "The save file could not be written.", mcp.LogText(err))
 	}
-	running, err := a.host.GameRunning()
-	if err != nil {
-		return failed(fmt.Errorf("the game check failed: %w", err))
+	wanted := a.wanted.Load()
+	check := func() error {
+		running, err := a.host.GameRunning()
+		if err != nil {
+			return fmt.Errorf("the game check failed: %w", err)
+		}
+		if running {
+			return errGameRunning
+		}
+		if wanted != nil && !(*wanted)() {
+			return errCallEnded
+		}
+		return nil
 	}
-	if running {
-		return refuse("game-running", "The game is running.", "the game is running")
-	}
-	_, backup, err := a.host.Store.Replace(next, bridge.ETag(was))
+	_, backup, err := a.host.Store.ReplaceChecked(next, bridge.ETag(was), check)
 	// whatever happened, the next host.saveBytes reads the file again
 	a.saveMu.Lock()
 	a.save = keptSave{}
 	a.saveMu.Unlock()
 	switch {
+	case errors.Is(err, errGameRunning):
+		return refuse("game-running", "The game is running.", "the game is running")
+	case errors.Is(err, errCallEnded):
+		return refuse("call-ended", "No call waits for this answer any more.",
+			"the call ended before the write, or the MCP was switched off")
 	case errors.Is(err, bridge.ErrChanged):
 		return refuse("changed", "The save file changed since it was read.", "the file changed since it was read")
 	case errors.Is(err, bridge.ErrNoSave):
@@ -114,6 +132,12 @@ func (a *Analysis) hostWriteSave(args []json.RawMessage) (any, error) {
 	a.logf("analysis: the save file was written: backup %s, %d bytes", name, len(next))
 	return map[string]string{"backup": name}, nil
 }
+
+// The refusals of hostWriteSave's check at the moment of the write.
+var (
+	errGameRunning = errors.New("the game is running")
+	errCallEnded   = errors.New("the call ended")
+)
 
 // nilIfEmpty gives an untyped nil (null in JavaScript) for no bytes, else the bytes (a Uint8Array).
 func nilIfEmpty(b []byte) any {

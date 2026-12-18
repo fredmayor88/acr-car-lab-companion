@@ -73,6 +73,10 @@ type Analysis struct {
 	maxRunBytes int64
 	outOfMemory atomic.Bool // the site's analysis logged "out of memory", or a thrown null, during the question
 
+	// wanted is the question's mcp.Wanted check, nil when its context has none: host.writeSave asks it at the moment
+	// of the write.
+	wanted atomic.Pointer[func() bool]
+
 	mu     sync.Mutex // guards eng, closed, last and idle
 	eng    *jsengine.Engine
 	closed bool
@@ -332,6 +336,10 @@ func (a *Analysis) Answer(ctx context.Context, tool string, args json.RawMessage
 	a.folder.Store(a.runsFolder())
 	defer a.folder.Store(nil)
 	a.outOfMemory.Store(false)
+	if w := mcp.Wanted(ctx); w != nil {
+		a.wanted.Store(&w)
+	}
+	defer a.wanted.Store(nil)
 	r, e, err := a.call(ctx, e, "ask", tool, string(args)) // e: the engine that answered, after a retry a new one
 	if err != nil && ctx.Err() != nil {
 		return nil, ctx.Err()

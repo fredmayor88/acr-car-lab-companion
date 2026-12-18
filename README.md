@@ -52,7 +52,7 @@ For Claude Desktop:
 How it works:
 
 - The AI program starts the companion's exe itself, with `--mcp`. This also works when the companion is not open. It opens no port and no window.
-- It reads the runs in your runs folder, and your own setups in the game's save file when you ask about a setup. It writes only when you ask the AI program to save a setup: then it adds the setup to the game's save file, with the game closed, and keeps a backup first.
+- It reads the runs in your runs folder, and your own setups in the game's save file when you ask about a setup. It writes in one case only: when the AI program saves a setup. It then adds the setup to the game's save file, or replaces one of the same name when the call says so. It does this only with the game closed, and keeps a backup first.
 - It does not read a run larger than 200 MB (about 20 minutes of driving).
 - The numbers come from the same calculations as the web page. They are made on your PC.
 - The first question about a run takes longer, because the run is calculated first. Later questions are fast.
@@ -134,7 +134,7 @@ Click the icon to see:
 - **Game: running**, **Game: closed** or **Game: unknown** (not clickable)
 - **Driving kept: 25 minutes…**: opens a small window where you set how many minutes of driving the program keeps, from 15 to 60
 - **Start with Windows**: when checked, the program starts when you sign in to Windows. If you move the exe or replace it with a newer one under another name, check **Start with Windows** again. If you turn the program off in the Startup apps list of Windows, the line shows unchecked.
-- **Enable MCP**: a checkbox, saved in the settings file (`mcp`); unchecked by default. When it is checked, an AI program can ask about your saved runs, and save a setup when you ask it to (see "Use it with an AI program" above).
+- **Enable MCP**: a checkbox, saved in the settings file (`mcp`); unchecked by default. When it is checked, an AI program can ask about your saved runs, and save a setup into the game (see "Use it with an AI program" above).
 - **How to connect the MCP**: writes short instructions to `How to connect the MCP.txt` in the program's folder (next to the settings file) and opens it in your text editor, so you can copy the lines. It is rewritten each time, in the language of the menu.
 - **Language**: opens the list of languages (see "Languages" below)
 - **Open ACR Setup Studio**: opens the site in your browser

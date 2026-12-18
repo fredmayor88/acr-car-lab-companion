@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -358,6 +359,154 @@ func TestWriteSaveThroughTheServer(t *testing.T) {
 	}
 	w.logs.waitFor(t, "the save file was written: backup "+backupName)
 	noPrivateText(t, w.logs.all(), filepath.Dir(w.save)) // the log only: the output holds base64, which can hold anything
+}
+
+// gate holds host.writeSave at the moment of the write: its game check, which runs with the save file's lock held,
+// just before the call check, waits until the gate opens. Once open it lets every later write through.
+type gate struct {
+	reached chan struct{}
+	open    chan struct{}
+}
+
+func newGate() *gate { return &gate{reached: make(chan struct{}, 10), open: make(chan struct{})} }
+
+func (g *gate) running() (bool, error) {
+	g.reached <- struct{}{}
+	<-g.open
+	return false, nil
+}
+
+func (g *gate) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-g.reached:
+	case <-time.After(guard):
+		t.Fatal("the write did not reach its check")
+	}
+}
+
+// gatedWorld is a world whose write_save stops at the gate, with fakeSave on the disk; wait is how long a call waits
+// for its calculation (0: the server's own 40 s).
+func gatedWorld(t *testing.T, wait time.Duration) (*world, *gate) {
+	t.Helper()
+	g := newGate()
+	w := newWorldOf(t, standIn(), saving(g.running), wait)
+	if err := os.MkdirAll(filepath.Dir(w.save), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.save, fakeSave, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return w, g
+}
+
+// wantedIs waits until the question being answered is wanted, or not, by its mcp.Wanted check.
+func (w *world) wantedIs(want bool) {
+	w.t.Helper()
+	timeout := time.After(guard)
+	for {
+		f := w.a.wanted.Load()
+		if f != nil && (*f)() == want {
+			return
+		}
+		select {
+		case <-timeout:
+			w.t.Fatalf("the question is not wanted %v", want)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+// unchanged checks that the save holds fakeSave and that no backup was written.
+func (w *world) unchanged() {
+	w.t.Helper()
+	if b, _ := os.ReadFile(w.save); string(b) != string(fakeSave) {
+		w.t.Fatal("the save file was written")
+	}
+	if entries, err := os.ReadDir(filepath.Join(filepath.Dir(filepath.Dir(w.save)), "Backups")); err == nil && len(entries) != 0 {
+		w.t.Fatalf("%d backups", len(entries))
+	}
+}
+
+var writeArgs = `{"next":"` + b64(otherSave) + `"}`
+
+// "Enable MCP" switched off while a save waits for its write: nothing is written, no backup, and the call gets the
+// off text.
+func TestWriteSaveRefusedWhenSwitchedOffBeforeTheWrite(t *testing.T) {
+	w, g := gatedWorld(t, 0)
+	id := w.sendCall("write_save", writeArgs)
+	g.wait(t)
+	w.enabled.Store(false)
+	close(g.open)
+	if text, isError := w.answerOf("write_save", id); !isError || !strings.Contains(text, `Turn on "Enable MCP"`) {
+		t.Fatalf("%v %s", isError, text)
+	}
+	w.logs.waitFor(t, "the save file was not written: the call ended before the write")
+	w.unchanged()
+}
+
+// A save whose call was cancelled before the write writes nothing.
+func TestWriteSaveRefusedAfterTheCallWasCancelled(t *testing.T) {
+	w, g := gatedWorld(t, 0)
+	id := w.sendCall("write_save", writeArgs)
+	g.wait(t)
+	w.send(fmt.Sprintf(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":%d}}`, id))
+	w.wantedIs(false)
+	close(g.open)
+	w.logs.waitFor(t, "calculation write_save")
+	w.logs.waitFor(t, "the save file was not written: the call ended before the write")
+	w.unchanged()
+	w.answerOf("write_save", id) // the library still answers the cancelled call: read it, so the output does not stop
+}
+
+// A save answered "Still calculating" that nobody repeats before the write writes nothing; the repeat gets the
+// 'call-ended' refusal, and one more call saves.
+func TestWriteSaveRefusedAfterStillCalculatingWithoutARepeat(t *testing.T) {
+	w, g := gatedWorld(t, 2*time.Second)
+	if text, isError := w.call("write_save", writeArgs); isError || !strings.HasPrefix(text, "Still calculating") {
+		t.Fatalf("%v %s", isError, text)
+	}
+	g.wait(t)
+	w.wantedIs(false)
+	close(g.open)
+	w.logs.waitFor(t, "calculation write_save")
+	w.unchanged()
+
+	var r refused
+	w.callJSON("write_save", writeArgs, true, &r)
+	if r.Error != "call-ended" {
+		t.Fatalf("the repeat: %+v", r)
+	}
+	w.unchanged()
+
+	var saved struct{ Backup string }
+	w.callJSON("write_save", writeArgs, false, &saved)
+	if saved.Backup != backupName {
+		t.Fatalf("one more call: %+v", saved)
+	}
+	if b, _ := os.ReadFile(w.save); string(b) != string(otherSave) {
+		t.Fatal("one more call did not write")
+	}
+}
+
+// A repeat that joined the save before its write: the save is written, and the repeat is answered with it.
+func TestWriteSaveWrittenForARepeatThatJoined(t *testing.T) {
+	w, g := gatedWorld(t, 2*time.Second)
+	if text, isError := w.call("write_save", writeArgs); isError || !strings.HasPrefix(text, "Still calculating") {
+		t.Fatalf("%v %s", isError, text)
+	}
+	g.wait(t)
+	id := w.sendCall("write_save", writeArgs)
+	w.wantedIs(true)
+	close(g.open)
+	text, isError := w.answerOf("write_save", id)
+	var saved struct{ Backup string }
+	if isError || json.Unmarshal([]byte(text), &saved) != nil || saved.Backup != backupName {
+		t.Fatalf("%v %s", isError, text)
+	}
+	if b, _ := os.ReadFile(w.save); string(b) != string(otherSave) {
+		t.Fatal("not written")
+	}
 }
 
 func sameMap(a, b map[string]any) bool {
