@@ -16,9 +16,9 @@
 
 ## Refusals
 
-An error answer means nothing was saved, but for save-failed. Its code:
+An error answer means nothing was saved. The one exception is save-failed. Its code:
 
-- bad-request: the name, the stage or the surface is not one the tool takes (see above).
+- bad-request: the name, the stage, the surface or something in `changes` is not what the tool takes (see above).
 - unknown-car, unknown-setup: no car, or no setup in `from`, of that name; with `fromOwn` true, no own setup of that name.
 - not-legal: a value is not legal on `surface`; each is named with the values it takes. The tool changes no value by itself, so two more cases refuse the save too:
   - A caliper or pads not sent no longer fit the disc or caliper sent. The answer names the options that fit, and the pads that go with each caliper, to send in `changes` (in a long answer the pads are left to `optionsBy` of `setup`).
@@ -39,4 +39,4 @@ An error answer means nothing was saved, but for save-failed. Its code:
 - `changed`: each setting sent whose value differs from `from`, from and to; from is null for a setting the setup in `from` lacked.
 - `wheelsDiffered`: only when `from` is the player's own and has different values on the left and the right wheel of an axle. The setup is saved with one value on both wheels, as the Setups page saves it: each such setting with its `left` and `right` value and the one value `saved`, the left wheel's unless `changes` sets it.
 - `notFromTheSetup`: the settings the Setups page does not edit (such as the engine map) are taken as the page takes them: from the setup in `from` when it is one of the player's own and still in the file, else from the player's newest setup of the car, and from the car's default setup for the surface where that setup has none. Each one that differs from `from`, or that `from` has no value for, is named with its `key`, the value `saved`, and `inFrom`, the value in `from` (null where it has none).
-- `note`: the game lists the new setup after its next start, and what else the answer says.
+- `note`: the same facts in sentences: the game lists the new setup after its next start, and, when they apply, that nothing was replaced, what `wheelsDiffered` and `notFromTheSetup` name, and that the stage is not listed with the surface.
