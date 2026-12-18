@@ -85,22 +85,40 @@ func (s *Store) Read() ([]byte, string, error) {
 	return data, ETag(data), nil
 }
 
+// afterCompare, when set, runs in Replace right after the etag matched: tests make two writers meet there.
+var afterCompare func()
+
 // Replace swaps the save file for data after backing up the current one.
 // It fails with ErrNotSave, ErrNoSave or ErrChanged (ifMatch differs from the
 // current etag) before touching anything. On any other failure the save file
 // is left as it was and no temporary file remains.
+//
+// From the compare to the rename it holds the save folder's lock (LockName), which every Store takes, in any
+// process: a second writer waits, then finds the file changed. A writer that holds it longer than lockWait makes
+// Replace fail with nothing written.
 func (s *Store) Replace(data []byte, ifMatch string) (etag, backup string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := CheckSave(data); err != nil {
 		return "", "", err
 	}
+	unlock, err := lockSave(s.SaveDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", "", ErrNoSave // no save folder
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("lock the save file (another write may still run): %w", err)
+	}
+	defer unlock()
 	current, currentETag, err := s.Read()
 	if err != nil {
 		return "", "", err
 	}
 	if currentETag != ifMatch {
 		return "", "", ErrChanged
+	}
+	if afterCompare != nil {
+		afterCompare()
 	}
 	backup, err = s.writeBackup(current)
 	if err != nil {

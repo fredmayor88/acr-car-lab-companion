@@ -2,9 +2,11 @@ package bridge
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -268,6 +270,181 @@ func TestReplaceLeavesEverythingWhenSaveCannotBeReplaced(t *testing.T) {
 			names = append(names, e.Name())
 		}
 		t.Fatalf("SaveDir holds %s, want exactly the save", strings.Join(names, ", "))
+	}
+}
+
+func TestReplaceWithoutSaveFolder(t *testing.T) {
+	s := newStore(t)
+	if _, _, err := s.Replace(validSave("new"), ETag(validSave("x"))); !errors.Is(err, ErrNoSave) {
+		t.Fatalf("err = %v, want ErrNoSave", err)
+	}
+	if _, err := os.Stat(s.SaveDir); !os.IsNotExist(err) {
+		t.Fatalf("the save folder was made: %v", err)
+	}
+}
+
+// otherStore is a second Store on s's folders, as the other process (the tray app, or an AI program's --mcp process)
+// has it: its own mutex, the same files.
+func otherStore(s *Store) *Store {
+	return &Store{SaveDir: s.SaveDir, BackupDir: s.BackupDir, Now: s.Now}
+}
+
+// whileCompared makes every Replace wait d after it compared the etag, so two writers would both compare before
+// either renames, if nothing kept them apart.
+func whileCompared(t *testing.T, d time.Duration) {
+	t.Helper()
+	afterCompare = func() { time.Sleep(d) }
+	t.Cleanup(func() { afterCompare = nil })
+}
+
+// Two Stores on one folder (two processes) replace the save built from the same file at the same moment: one wins,
+// the other is told the file changed, and nothing is lost without a word.
+func TestTwoStoresOnOneFolderNeverLoseAWrite(t *testing.T) {
+	whileCompared(t, 150*time.Millisecond)
+	s := newStore(t)
+	old := validSave("old")
+	p := writeSave(t, s, old)
+	stores := []*Store{s, otherStore(s)}
+	nexts := [][]byte{validSave("from the tray app"), validSave("from the AI program")}
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := range stores {
+		wg.Go(func() { _, _, errs[i] = stores[i].Replace(nexts[i], ETag(old)) })
+	}
+	wg.Wait()
+	won := -1
+	for i, err := range errs {
+		switch {
+		case err == nil && won < 0:
+			won = i
+		case err == nil:
+			t.Fatal("both writes were made from the same file: the first one is lost")
+		case !errors.Is(err, ErrChanged):
+			t.Fatalf("store %d: %v, want ErrChanged", i, err)
+		}
+	}
+	if won < 0 {
+		t.Fatalf("neither write was made: %v", errs)
+	}
+	if got := mustRead(t, p); string(got) != string(nexts[won]) {
+		t.Fatalf("the save holds %q, want the winner's %q", got, nexts[won])
+	}
+	backups, _ := os.ReadDir(s.BackupDir)
+	if len(backups) != 1 || string(mustRead(t, filepath.Join(s.BackupDir, backups[0].Name()))) != string(old) {
+		t.Fatalf("backups %v, want one, of the old file", backups)
+	}
+	if entries, _ := os.ReadDir(s.SaveDir); len(entries) != 1 {
+		t.Fatalf("SaveDir holds %d entries, want exactly the save", len(entries))
+	}
+}
+
+// Many rounds of two Stores writing at once, each from the file it last read, as two programs that are told
+// "changed" and read again: every write that was reported made is in the file's history, none was overwritten unseen.
+func TestTwoStoresTakeTurns(t *testing.T) {
+	s := newStore(t)
+	writeSave(t, s, validSave("0"))
+	stores := []*Store{s, otherStore(s)}
+	var mu sync.Mutex
+	made := map[string]bool{} // every file a Replace reported as written
+	var wg sync.WaitGroup
+	for i := range stores {
+		wg.Go(func() {
+			for n := range 25 {
+				for {
+					cur, etag, err := stores[i].Read()
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					// the new file holds the one it was built from: the history is a chain
+					next := append(append([]byte{}, cur...), fmt.Sprintf("|%d.%d", i, n)...)
+					if _, _, err := stores[i].Replace(next, etag); errors.Is(err, ErrChanged) {
+						continue
+					} else if err != nil {
+						t.Error(err)
+						return
+					}
+					mu.Lock()
+					made[string(next)] = true
+					mu.Unlock()
+					break
+				}
+			}
+		})
+	}
+	wg.Wait()
+	final, _, err := s.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for f := range made {
+		if !strings.HasPrefix(string(final), f) {
+			t.Fatalf("a write reported as made is not in the final file:\n%q\nfinal:\n%q", f, final)
+		}
+	}
+	if len(made) != 50 {
+		t.Fatalf("%d writes, want 50", len(made))
+	}
+}
+
+func TestReplaceWaitsWhileAnotherStoreWrites(t *testing.T) {
+	s := newStore(t)
+	old := validSave("old")
+	p := writeSave(t, s, old)
+	unlock, err := lockSave(s.SaveDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan time.Time, 1)
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		released <- time.Now()
+		unlock()
+	}()
+	if _, _, err := s.Replace(validSave("new"), ETag(old)); err != nil {
+		t.Fatalf("Replace after the other writer ended: %v", err)
+	}
+	ended := time.Now()
+	if r := <-released; ended.Before(r) {
+		t.Fatal("Replace did not wait for the other writer")
+	}
+	if string(mustRead(t, p)) != string(validSave("new")) {
+		t.Fatal("the save was not replaced")
+	}
+	if entries, _ := os.ReadDir(s.SaveDir); len(entries) != 1 {
+		t.Fatalf("SaveDir holds %d entries, want exactly the save", len(entries))
+	}
+}
+
+func TestReplaceGivesUpWhenAnotherStoreWritesTooLong(t *testing.T) {
+	saved := lockWait
+	lockWait = 300 * time.Millisecond
+	t.Cleanup(func() { lockWait = saved })
+	s := newStore(t)
+	old := validSave("old")
+	p := writeSave(t, s, old)
+	unlock, err := lockSave(s.SaveDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = s.Replace(validSave("new"), ETag(old))
+	unlock()
+	if err == nil {
+		t.Fatal("Replace wrote while another writer held the save")
+	}
+	for _, sentinel := range []error{ErrNoSave, ErrChanged, ErrNotSave} {
+		if errors.Is(err, sentinel) {
+			t.Fatalf("err = %v, want none of the sentinels", err)
+		}
+	}
+	if string(mustRead(t, p)) != string(old) {
+		t.Fatal("save changed")
+	}
+	if _, err := os.Stat(s.BackupDir); !os.IsNotExist(err) {
+		t.Fatal("a backup was written")
+	}
+	if entries, _ := os.ReadDir(s.SaveDir); len(entries) != 1 {
+		t.Fatalf("SaveDir holds %d entries after the lock ended, want exactly the save", len(entries))
 	}
 }
 
