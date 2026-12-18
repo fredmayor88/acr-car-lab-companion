@@ -34,6 +34,18 @@ type Analysis interface {
 type Tool struct {
 	Name, Description string
 	Input             json.RawMessage // JSON Schema of the arguments; nil: no arguments
+	// Writes marks a tool that changes the player's files (it can save over a setup): it is not listed as read-only.
+	Writes bool
+}
+
+// annotations are the hints the tool is listed with: read-only, or for a tool that writes, destructive and not
+// idempotent. Neither reaches outside this PC.
+func annotations(t Tool) *sdk.ToolAnnotations {
+	no, yes := false, true
+	if t.Writes {
+		return &sdk.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: &yes, IdempotentHint: false, OpenWorldHint: &no}
+	}
+	return &sdk.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: &no, OpenWorldHint: &no}
 }
 
 // Options of Serve.
@@ -118,7 +130,6 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 	if s.wait <= 0 {
 		s.wait = defaultWait
 	}
-	no := false
 	for _, t := range tools {
 		input := t.Input
 		if len(bytes.TrimSpace(input)) == 0 {
@@ -128,7 +139,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 			Name:        t.Name,
 			Description: t.Description,
 			InputSchema: input,
-			Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: &no, OpenWorldHint: &no},
+			Annotations: annotations(t),
 		}, s.call)
 		if err != nil {
 			logf("mcp could not start: tool %s: %s", t.Name, logText(err))

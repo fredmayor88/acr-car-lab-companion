@@ -1,7 +1,8 @@
 // A stand-in for the site's js/analysis/tools.js, with the same interface, for the app's tests until the site's own file
-// is in the submodule: TOOLS (name, description, input) and answer(tool, argsJson, host = globalThis.host), which gives
-// a JSON text and never throws (but for the tool "throws", which breaks that on purpose). It reads only through the
-// host, as the real one does, and opens a run with the site's own decodeRun.
+// is in the submodule: TOOLS (name, description, input, and writes on a tool that writes) and answer(tool, argsJson,
+// host = globalThis.host), which gives a JSON text and never throws (but for the tool "throws", which breaks that on
+// purpose). It reads and writes only through the host, as the real one does, and opens a run with the site's own
+// decodeRun.
 import { decodeRun } from '../setups/runfile.js';
 
 const object = (properties = {}, required = []) => ({ type: 'object', properties, required });
@@ -12,7 +13,13 @@ export const TOOLS = [
   { name: 'run_info', description: 'One run: car, stage and records.', input: object({ run: RUN }, ['run']) },
   { name: 'save_info', description: 'The game\'s save file: its size, or null.', input: object() },
   { name: 'car', description: 'A car\'s data.', input: object({ slug: { type: 'string' } }, ['slug']) },
-  { name: 'count', description: 'Counts the calls since the modules were loaded.', input: object() },
+  { name: 'count', description: 'Counts the calls since the modules were loaded.', input: object(), writes: false },
+  {
+    name: 'write_save',
+    description: 'Writes next (base64) over the save file built from was (base64; without it, the file host.saveBytes gives).',
+    input: object({ next: { type: 'string' }, was: { type: 'string' } }),
+    writes: true,
+  },
   { name: 'spin', description: 'Never ends.', input: object() },
   { name: 'fail', description: 'An unexpected error inside the analysis.', input: object() },
   { name: 'throws', description: 'Breaks the rule that answer never throws.', input: object() },
@@ -63,6 +70,18 @@ function run(tool, args, host) {
     }
     case 'count':
       return { calls: ++calls };
+    case 'write_save': {
+      if (typeof host.writeSave !== 'function') return refuse('cannot-save', 'This app cannot save.');
+      const was = 'was' in args ? args.was : (host.saveBytes()?.toBase64() ?? '');
+      let written;
+      try {
+        written = host.writeSave(args.next, was);
+      } catch (e) {
+        return refuse(e.code ?? 'no-code', `${e.name}: ${e.message}`);
+      }
+      const after = host.saveBytes();
+      return { backup: written.backup, keys: Object.keys(written), after: after === null ? null : after.toBase64() };
+    }
     case 'spin':
       host.log('spinning');
       for (;;) { /* until interrupted */ }

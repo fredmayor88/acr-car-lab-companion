@@ -1,11 +1,14 @@
 package analysis
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -27,7 +30,7 @@ func hostError(code, message string) error {
 // hostFuncs are the functions the site's analysis calls as host.<name>(...). All are synchronous. Nothing they give
 // or throw holds a path.
 func (a *Analysis) hostFuncs() map[string]jsengine.HostFunc {
-	return map[string]jsengine.HostFunc{
+	funcs := map[string]jsengine.HostFunc{
 		"runs":      a.hostRuns,
 		"runBytes":  a.hostRunBytes,
 		"cars":      func([]json.RawMessage) (any, error) { return a.cars, nil },
@@ -35,6 +38,81 @@ func (a *Analysis) hostFuncs() map[string]jsengine.HostFunc {
 		"saveBytes": func([]json.RawMessage) (any, error) { return nilIfEmpty(a.saveBytes()), nil },
 		"log":       a.hostLog,
 	}
+	if a.host.writes() {
+		funcs["writeSave"] = a.hostWriteSave
+	}
+	return funcs
+}
+
+// maxSaveText is the longest base64 text of a save file host.writeSave takes: bridge.MaxSaveBytes and one byte more,
+// so a file just over the limit is still decoded and refused by bridge.CheckSave.
+var maxSaveText = base64.StdEncoding.EncodedLen(bridge.MaxSaveBytes + 1)
+
+// base64Arg decodes args[i], a base64 text (standard alphabet, with padding) of at most maxSaveText characters.
+func base64Arg(args []json.RawMessage, i int) ([]byte, bool) {
+	if len(args) <= i || len(args[i]) == 0 || args[i][0] != '"' {
+		return nil, false
+	}
+	var text string
+	if json.Unmarshal(args[i], &text) != nil || len(text) > maxSaveText {
+		return nil, false
+	}
+	b, err := base64.StdEncoding.Strict().DecodeString(text)
+	return b, err == nil
+}
+
+// hostWriteSave: host.writeSave(next, was) -> { backup }, the contract of the site's save_setup (task-50-contract):
+// next is the new save file and was the file it was built from, both base64. The save is replaced by next only when
+// the game is not running, the disk still holds was, and a backup of it is written first (bridge.Store.Replace, which
+// also keeps out a write of the tray app at the same moment). backup is the backup's file name, without a folder.
+// Refusals throw with a code: 'not-a-setups-save', 'game-running', 'changed', 'no-save'; anything else is
+// 'save-failed', whose details go to the log only. Nothing is written when it throws, but for 'save-failed', after
+// which nothing is known to be written.
+func (a *Analysis) hostWriteSave(args []json.RawMessage) (any, error) {
+	refuse := func(code, message, why string) (any, error) {
+		a.logf("analysis: the save file was not written: %s", why)
+		return nil, hostError(code, message)
+	}
+	notSave := func() (any, error) {
+		return refuse("not-a-setups-save", "The new file is not a setups save, or is too large.",
+			"the new file is not a setups save, or is too large")
+	}
+	next, ok := base64Arg(args, 0)
+	if !ok || bridge.CheckSave(next) != nil {
+		return notSave()
+	}
+	was, ok := base64Arg(args, 1)
+	if !ok {
+		return notSave()
+	}
+	failed := func(err error) (any, error) {
+		return refuse("save-failed", "The save file could not be written.", mcp.LogText(err))
+	}
+	running, err := a.host.GameRunning()
+	if err != nil {
+		return failed(fmt.Errorf("the game check failed: %w", err))
+	}
+	if running {
+		return refuse("game-running", "The game is running.", "the game is running")
+	}
+	_, backup, err := a.host.Store.Replace(next, bridge.ETag(was))
+	// whatever happened, the next host.saveBytes reads the file again
+	a.saveMu.Lock()
+	a.save = keptSave{}
+	a.saveMu.Unlock()
+	switch {
+	case errors.Is(err, bridge.ErrChanged):
+		return refuse("changed", "The save file changed since it was read.", "the file changed since it was read")
+	case errors.Is(err, bridge.ErrNoSave):
+		return refuse("no-save", "There is no save file.", "there is no save file")
+	case errors.Is(err, bridge.ErrNotSave):
+		return notSave()
+	case err != nil:
+		return failed(err)
+	}
+	name := filepath.Base(backup)
+	a.logf("analysis: the save file was written: backup %s, %d bytes", name, len(next))
+	return map[string]string{"backup": name}, nil
 }
 
 // nilIfEmpty gives an untyped nil (null in JavaScript) for no bytes, else the bytes (a Uint8Array).

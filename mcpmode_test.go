@@ -34,13 +34,15 @@ const (
 	childAppEnv    = "ACR_COMPANION_TEST_MCP_APP"
 	childRunsEnv   = "ACR_COMPANION_TEST_MCP_RUNS"
 	childSaveEnv   = "ACR_COMPANION_TEST_MCP_SAVE"
+	childBackupEnv = "ACR_COMPANION_TEST_MCP_BACKUPS"
 	childArgsEnv   = "ACR_COMPANION_TEST_MCP_ARGS"
 	mcpTestTimeout = 2 * time.Minute // only a guard: CI runs -race
 )
 
 func TestMain(m *testing.M) {
 	if os.Getenv(childEnv) == "1" {
-		places := mcpPlaces{appDir: os.Getenv(childAppEnv), defaultRuns: os.Getenv(childRunsEnv), saveFile: os.Getenv(childSaveEnv)}
+		places := mcpPlaces{appDir: os.Getenv(childAppEnv), defaultRuns: os.Getenv(childRunsEnv), saveFile: os.Getenv(childSaveEnv),
+			backupDir: os.Getenv(childBackupEnv)}
 		os.Exit(serveMCP(os.Stdin, os.Stdout, strings.Fields(os.Getenv(childArgsEnv)), places, siteFiles(), mcpHidden(), mcpWords()))
 	}
 	os.Exit(m.Run())
@@ -106,7 +108,7 @@ func startMCPChild(t *testing.T, places mcpPlaces, args string) *mcpChild {
 	c := &mcpChild{t: t}
 	c.cmd = exec.Command(exe, "-test.run=^$")
 	c.cmd.Env = append(os.Environ(), childEnv+"=1", childAppEnv+"="+places.appDir, childRunsEnv+"="+places.defaultRuns,
-		childSaveEnv+"="+places.saveFile, childArgsEnv+"="+args)
+		childSaveEnv+"="+places.saveFile, childBackupEnv+"="+places.backupDir, childArgsEnv+"="+args)
 	c.cmd.Stderr = &c.stderr
 	if c.in, err = c.cmd.StdinPipe(); err != nil {
 		t.Fatal(err)
@@ -245,6 +247,7 @@ func TestMCPProcess(t *testing.T) {
 		appDir:      filepath.Join(base, "App"),
 		defaultRuns: filepath.Join(base, "Default Runs"),
 		saveFile:    filepath.Join(base, "SaveGames", "CarSetupsDataSaveSlot.sav"),
+		backupDir:   filepath.Join(base, "Backups"),
 	}
 	chosen := filepath.Join(base, "Chosen Runs")
 	for _, d := range []string{places.defaultRuns, chosen} {
@@ -411,6 +414,33 @@ func TestMCPProcess(t *testing.T) {
 		if len(private) > 2 && strings.Contains(all, strings.ToLower(private)) {
 			t.Errorf("%q is in the output or the log:\n%s\n%s", private, c.stdout.String(), log)
 		}
+	}
+}
+
+// The --mcp process writes the save through a Store on the save's folder and the app's backups folder, with the game
+// check; without either folder it has no Store, so the site answers that it cannot save.
+func TestMCPHostWritesWithTheTrayAppsFolders(t *testing.T) {
+	base := t.TempDir()
+	p := mcpPlaces{saveFile: filepath.Join(base, "SaveGames", "CarSetupsDataSaveSlot.sav"), backupDir: filepath.Join(base, "Backups")}
+	h := mcpHost(p, func() string { return "" })
+	if h.Store == nil || h.GameRunning == nil {
+		t.Fatalf("no store or no game check: %+v", h)
+	}
+	if h.SaveFile != p.saveFile || h.Store.SaveDir != filepath.Join(base, "SaveGames") || h.Store.BackupDir != p.backupDir || h.Store.Now == nil {
+		t.Fatalf("store %+v, save file %q", h.Store, h.SaveFile)
+	}
+	for _, q := range []mcpPlaces{{saveFile: p.saveFile}, {backupDir: p.backupDir}, {}} {
+		if h := mcpHost(q, func() string { return "" }); h.Store != nil {
+			t.Errorf("%+v: a store", q)
+		}
+	}
+	// the runs folder: the setting's, else the default
+	h = mcpHost(mcpPlaces{defaultRuns: "D"}, func() string { return "" })
+	if got := h.RunsDir(); got != "D" {
+		t.Errorf("runs folder %q", got)
+	}
+	if got := mcpHost(mcpPlaces{defaultRuns: "D"}, func() string { return "C" }).RunsDir(); got != "C" {
+		t.Errorf("runs folder %q", got)
 	}
 }
 

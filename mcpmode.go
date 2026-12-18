@@ -58,10 +58,11 @@ type mcpPlaces struct {
 	appDir      string // the settings file, and mcp.log beside the app's log
 	defaultRuns string // the runs folder when the settings name none ("": none)
 	saveFile    string // the game's setups save file ("": none)
+	backupDir   string // the backups folder, the tray app's ("": none, and then no writing)
 }
 
-// realMCPPlaces are the app's own folder, the default runs folder and the game's save file. One that cannot be found
-// is "": the server still answers, without it.
+// realMCPPlaces are the app's own folder, the default runs folder, the game's save file and the backups folder. One
+// that cannot be found is "": the server still answers, without it.
 func realMCPPlaces() mcpPlaces {
 	var p mcpPlaces
 	p.appDir, _ = game.AppDir()
@@ -69,7 +70,28 @@ func realMCPPlaces() mcpPlaces {
 	if dir, err := game.SaveDir(); err == nil {
 		p.saveFile = filepath.Join(dir, bridge.SaveName)
 	}
+	p.backupDir, _ = game.BackupDir()
 	return p
+}
+
+// mcpHost is where the analysis reads and writes: the runs folder of the settings (runsSetting, read at every
+// question) or the default one, and the save file. With the save file and the backups folder known, it writes the
+// save as the tray app does: through a Store on the same folders, never while the game runs (game.Running).
+func mcpHost(p mcpPlaces, runsSetting func() string) analysis.Host {
+	h := analysis.Host{
+		RunsDir: func() string {
+			if dir := runsSetting(); dir != "" {
+				return dir
+			}
+			return p.defaultRuns
+		},
+		SaveFile: p.saveFile,
+	}
+	if p.saveFile != "" && p.backupDir != "" {
+		h.Store = &bridge.Store{SaveDir: filepath.Dir(p.saveFile), BackupDir: p.backupDir, Now: time.Now}
+		h.GameRunning = game.Running
+	}
+	return h
 }
 
 // mcpHidden is the app log's hide map (its folders, hidden anywhere); mcpWords are the Windows user name and the
@@ -106,15 +128,7 @@ func serveMCP(in io.Reader, out io.Writer, args []string, p mcpPlaces, files fs.
 		s, _ := settings.Load(p.appDir) // what is wrong with the file: the tray app logs it
 		return s
 	}
-	a, err := analysis.New(files, analysis.Host{
-		RunsDir: func() string {
-			if s := load(); s.RunsDir != "" {
-				return s.RunsDir
-			}
-			return p.defaultRuns
-		},
-		SaveFile: p.saveFile,
-	}, lg.Printf)
+	a, err := analysis.New(files, mcpHost(p, func() string { return load().RunsDir }), lg.Printf)
 	if err != nil {
 		lg.Printf("mcp could not start: %s", mcp.LogText(err))
 		return 1

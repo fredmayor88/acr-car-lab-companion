@@ -293,7 +293,7 @@ func TestThroughTheServer(t *testing.T) {
 	for _, x := range list.Tools {
 		names = append(names, x.Name)
 	}
-	if got := strings.Join(names, " "); got != "car count exit fail hog hogFreed hogQuiet list_runs logsOOM run_info save_info spin throws" { // the library sorts them
+	if got := strings.Join(names, " "); got != "car count exit fail hog hogFreed hogQuiet list_runs logsOOM run_info save_info spin throws write_save" { // the library sorts them
 		t.Errorf("tools: %s", got)
 	}
 	if !strings.Contains(string(list.Tools[9].InputSchema), `"required":["run"]`) {

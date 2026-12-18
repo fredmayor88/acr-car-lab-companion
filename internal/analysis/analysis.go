@@ -1,6 +1,7 @@
 // Package analysis answers the MCP's questions with the site's own JavaScript: js/analysis/tools.js, run by
 // internal/jsengine, over the player's saved runs, the game's save file and the cars' data from the site's files.
-// Everything is read-only.
+// It reads only, but for host.writeSave: a tool that saves a setup gives it the new save file, built by the site, and
+// it replaces the game's save file through bridge.Store, as the tray app does for the page.
 package analysis
 
 import (
@@ -13,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -20,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/fredmayor88/acr-setup-studio-companion/internal/bridge"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/jsengine"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/mcp"
 	"github.com/fredmayor88/acr-setup-studio-companion/internal/runs"
@@ -44,7 +47,15 @@ type Host struct {
 	MaxRunBytes int64
 	// SaveFile is the game's setups save file, "" for none.
 	SaveFile string
+	// Store writes the save file for host.writeSave: its save file must be SaveFile. GameRunning tells whether the
+	// game runs; it is asked at the moment of each write. With either nil, host.writeSave is not offered, and the site
+	// answers that this app cannot save.
+	Store       *bridge.Store
+	GameRunning func() (bool, error)
 }
+
+// writes tells whether host.writeSave is offered.
+func (h Host) writes() bool { return h.Store != nil && h.GameRunning != nil }
 
 // Analysis is the site's analysis in an engine of its own. It implements mcp.Analysis. Its methods may be called from
 // any goroutine; questions are answered one at a time.
@@ -96,6 +107,9 @@ func New(files fs.FS, h Host, logf func(string, ...any)) (*Analysis, error) {
 	}
 	if logf == nil {
 		logf = func(string, ...any) {}
+	}
+	if h.Store != nil && (h.SaveFile == "" || filepath.Clean(h.SaveFile) != filepath.Join(h.Store.SaveDir, bridge.SaveName)) {
+		return nil, errors.New("analysis: the store writes another file than SaveFile")
 	}
 	cars, err := carsOf(files)
 	if err != nil {
@@ -284,6 +298,7 @@ func (a *Analysis) Tools() ([]mcp.Tool, error) {
 		Name        string          `json:"name"`
 		Description string          `json:"description"`
 		Input       json.RawMessage `json:"input"`
+		Writes      bool            `json:"writes"` // true, or absent
 	}
 	if err := json.Unmarshal(r, &list); err != nil {
 		return nil, failed("the tools are not a list: %w", err)
@@ -297,7 +312,7 @@ func (a *Analysis) Tools() ([]mcp.Tool, error) {
 		if string(input) == "null" {
 			input = nil
 		}
-		tools = append(tools, mcp.Tool{Name: t.Name, Description: t.Description, Input: input})
+		tools = append(tools, mcp.Tool{Name: t.Name, Description: t.Description, Input: input, Writes: t.Writes})
 	}
 	return tools, nil
 }

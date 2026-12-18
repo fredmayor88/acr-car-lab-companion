@@ -273,6 +273,42 @@ func TestListAlsoWhenOff(t *testing.T) {
 	}
 }
 
+// A tool that writes is listed as one that can save over the player's data; the others stay read-only, as before.
+func TestAToolThatWritesIsNotReadOnly(t *testing.T) {
+	tools := append(append([]Tool{}, testTools...),
+		Tool{Name: "save_setup", Description: "Saves a setup.", Input: json.RawMessage(`{"type":"object"}`), Writes: true})
+	s := start(t, Options{Enabled: on, Analysis: &stand{tools: tools, answer: echo}}, "")
+	res, err := s.cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Tools) != 3 {
+		t.Fatalf("%d tools", len(res.Tools))
+	}
+	for _, tool := range res.Tools {
+		got, _ := json.Marshal(tool.Annotations)
+		want := `{"destructiveHint":false,"idempotentHint":false,"openWorldHint":false,"readOnlyHint":true}`
+		if tool.Name == "save_setup" {
+			want = `{"destructiveHint":true,"idempotentHint":false,"openWorldHint":false,"readOnlyHint":false}`
+		}
+		sameJSON(t, string(got), want)
+	}
+}
+
+// Off, the tool that writes is refused as every tool, and the analysis is not asked.
+func TestAToolThatWritesIsRefusedWhenOff(t *testing.T) {
+	a := &stand{tools: []Tool{{Name: "save_setup", Writes: true}}, answer: echo}
+	s := start(t, Options{Enabled: off, Analysis: a}, "")
+	res := call(t, s, "save_setup", `{"car":"lancia-stratos","name":"Mine"}`)
+	want := `Turn on "Enable MCP" in the menu of ACR Setup Studio Companion, next to the clock.`
+	if !res.IsError || textOf(t, res) != want {
+		t.Fatalf("error %v, %q", res.IsError, textOf(t, res))
+	}
+	if a.calls.Load() != 0 {
+		t.Fatal("the analysis was asked while off")
+	}
+}
+
 func TestCall(t *testing.T) {
 	a := &stand{tools: testTools, answer: echo}
 	s := start(t, Options{Enabled: on, Analysis: a}, "")
